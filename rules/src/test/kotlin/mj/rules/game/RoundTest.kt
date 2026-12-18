@@ -43,6 +43,7 @@ class RoundTest {
         }
         round.reject(3, id, Action.DingQue(Suit.HONOR), RejectCode.ILLEGAL_ACTION)
         assertTrue(round.play(3, Action.DingQue(Suit.TONG)).isEmpty())
+        assertEquals(listOf(0, 1, 2), round.view(0).waitingFor)
         round.reject(3, id, Action.DingQue(Suit.WAN), RejectCode.NOT_YOUR_TURN)
         assertTrue(round.view(1).seats[3].dingQueChosen)
         assertNull(round.view(1).seats[3].missingSuit)
@@ -82,13 +83,30 @@ class RoundTest {
     }
 
     @Test
+    fun onlyPengHolderSeesTheChoiceAndPassIsPrivate() {
+        val round = playing()
+        round.discard(0, "5w")
+        val views = List(4) { round.view(it) }
+        assertTrue(views.all { it.waitingFor == listOf(1, 2, 3) })
+        assertEquals(listOf(Action.Peng, Action.Pass), views[1].legal)
+        // 除本人身份和暗手外，另外三家收到相同视图。
+        val observers = listOf(0, 2, 3).map { views[it].copy(mySeat = 0, myHand = emptyList()) }
+        assertEquals(1, observers.distinct().size)
+        assertTrue(observers.first().legal.isEmpty())
+        round.reject(2, round.decisionId, Action.Pass, RejectCode.NOT_YOUR_TURN)
+        assertEquals(listOf<RoundEvent>(RoundEvent.Drew(1)), round.play(1, Action.Pass))
+    }
+
+    @Test
     fun r05PassSurvivesPengUntilOwnDraw() {
         val evaluator = TestEvaluator { input ->
             if (input.concealed[Tile.BAI.id] == 2 || input.melds.any { it.tile == Tile.BAI }) 3 else null
         }
         val round = playing(evaluator, "3z 8w 123p")
         round.discard(0, "5w")
-        round.play(2, Action.Pass)
+        assertTrue(round.play(2, Action.Pass).isEmpty())
+        assertEquals(listOf(1, 2, 3), round.view(0).waitingFor)
+        assertTrue(round.view(2).legal.isEmpty())
         round.play(1, Action.Pass)
         assertTrue(round.view(2).passedHu)
         round.discard(1, "3z")
@@ -128,7 +146,9 @@ class RoundTest {
         assertTrue(round.play(3, Action.Hu).isEmpty())
         round.reject(3, id, Action.Pass, RejectCode.NOT_YOUR_TURN)
         assertEquals(id, round.decisionId)
-        assertEquals(listOf(2), round.view(0).waitingFor)
+        assertEquals(listOf(2, 3), round.view(0).waitingFor)
+        assertTrue(round.view(3).legal.isEmpty())
+        assertTrue(Action.Hu in round.view(2).legal)
         val restored = LinshuiRounds(evaluator).restore(round.snapshot())
         val events = round.play(2, Action.Hu)
         assertEquals(events, restored.play(2, Action.Hu))
@@ -223,7 +243,7 @@ class RoundTest {
         val round = real.start(RoundSetup(9, 2, real.shuffledWall(709)))
         var restored = real.restore(round.snapshot())
         while (round.phase != Phase.FINISHED) {
-            val seat = round.view(0).waitingFor.last()
+            val seat = (0..3).last { round.view(it).legal.isNotEmpty() }
             val legal = round.view(seat).legal
             val action = legal.firstOrNull { it == Action.Hu || it is Action.Gang } ?: legal.first()
             assertEquals(round.play(seat, action), restored.play(seat, action))

@@ -67,7 +67,7 @@ internal fun Round.play(seat: Int, action: Action): List<RoundEvent> {
 internal fun Round.discard(seat: Int, code: String) = play(seat, Action.Discard(tile(code)))
 
 internal fun Round.passAll() {
-    for (seat in view(0).waitingFor) {
+    for (seat in 0 until SEATS) {
         if (Action.Pass in view(seat).legal) play(seat, Action.Pass)
     }
 }

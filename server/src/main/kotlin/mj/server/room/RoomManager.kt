@@ -121,14 +121,18 @@ internal class RoomManager(
                 }
             }
         } catch (e: RequestError) {
-            client.send(ServerMsg.Error(e.error))
+            client.send(failure(msg, e.error))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log.error("处理房间消息失败", e)
-            client.send(ServerMsg.Error(ApiError(ErrorCode.INTERNAL, "服务端处理失败")))
+            client.send(failure(msg, ApiError(ErrorCode.INTERNAL, "服务端处理失败")))
         }
     }
+
+    // 出牌必须以 ActionResult 应答，客户端据此清除待确认的出牌，否则会一直等待。
+    private fun failure(msg: ClientMsg, error: ApiError): ServerMsg =
+        if (msg is ClientMsg.Play) ServerMsg.ActionResult(msg.actionId, false, error) else ServerMsg.Error(error)
 
     private fun unseated(client: Client, msg: ClientMsg) {
         val error = ApiError(ErrorCode.NOT_IN_ROOM, "请先入座")
@@ -235,15 +239,15 @@ internal class RoomManager(
         scheduleBot(room)
     }
 
-    private fun scheduleBot(room: Room) {
+    private fun scheduleBot(room: Room, wait: Long = config.botDelayMs) {
         if (room.botPending) return
         val pending = room.nextBot() ?: return
         room.botPending = true
         scope.launch {
-            delay(config.botDelayMs)
-            background("机器人操作") {
-                room.mutex.withLock {
-                    room.botPending = false
+            delay(wait)
+            room.mutex.withLock {
+                room.botPending = false
+                try {
                     val view = room.nextBot() ?: return@withLock
                     if (view.roundNo != pending.roundNo || view.decisionId != pending.decisionId ||
                         view.mySeat != pending.mySeat
@@ -255,10 +259,21 @@ internal class RoomManager(
                         UUID.randomUUID().toString(), view.roundNo, view.decisionId, Bot.choose(view),
                     )
                     change(room) { play(view.mySeat, request) }
+                    room.botFailures = 0
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // 失败时没有新事件推动机器人，必须自己重新安排，否则轮到机器人时整桌停住。
+                    room.botFailures++
+                    log.error("机器人操作失败（第 ${room.botFailures} 次），稍后重试", e)
+                    scheduleBot(room, botRetryDelay(room.botFailures))
                 }
             }
         }
     }
+
+    private fun botRetryDelay(failures: Int): Long =
+        minOf(BOT_RETRY_BASE_MS shl minOf(failures - 1, 4), BOT_RETRY_MAX_MS)
 
     private suspend fun background(operation: String, block: suspend () -> Unit) {
         try {
@@ -268,5 +283,10 @@ internal class RoomManager(
         } catch (e: Exception) {
             log.error("${operation}失败", e)
         }
+    }
+
+    companion object {
+        const val BOT_RETRY_BASE_MS = 1_000L
+        const val BOT_RETRY_MAX_MS = 10_000L
     }
 }

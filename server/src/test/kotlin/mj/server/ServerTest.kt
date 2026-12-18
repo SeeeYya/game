@@ -31,6 +31,7 @@ import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -57,6 +58,8 @@ class ServerTest {
             assertEquals(auth, post("session", SessionRequest(auth.token)).body())
             assertEquals(ErrorCode.INVALID_TOKEN, post("session", SessionRequest("bad")).body<ApiError>().code)
             val invalid = http.webSocketSession("/ws?token=bad")
+            // 先说明原因再关闭（T8）。
+            assertEquals(ErrorCode.INVALID_TOKEN, assertIs<ServerMsg.Error>(invalid.next()).error.code)
             assertTrue(withTimeout(5000) { invalid.incoming.receiveCatching().isClosed })
         }
         Database(config.db).use { db ->
@@ -170,7 +173,12 @@ class ServerTest {
                               BEGIN SELECT RAISE(ABORT, 'simulated failure'); END""")
                 }
                 socket.sendMsg(action)
-                assertEquals(ErrorCode.INTERNAL, socket.expect<ServerMsg.Error>().error.code)
+                // 出牌失败也以 ActionResult 应答（T8），失败结果未入库，同一 actionId 可重试。
+                var failed: ServerMsg
+                do failed = socket.next() while (failed !is ServerMsg.ActionResult)
+                assertEquals("retry", failed.actionId)
+                assertFalse(failed.ok)
+                assertEquals(ErrorCode.INTERNAL, failed.error?.code)
                 assertEquals(before.version, RoomStore(db).activeRooms().single().version)
                 socket.sendMsg(ClientMsg.JoinRoom(id))
                 assertEquals(before, socket.room())

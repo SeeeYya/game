@@ -34,7 +34,13 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
 
     override fun view(seat: Int): RoundView {
         val player = players[seat]
-        val waiting = state.decisions.filterValues { it.answer == null }.keys.toList()
+        val decision = state.decisions[seat]?.takeIf { it.answer == null }
+        // 响应窗口只公开出牌者以外的在局座位，不能从列表推断谁有选项或已作答。
+        val waiting = when (phase) {
+            Phase.DING_QUE -> state.decisions.filterValues { it.answer == null }.keys.toList()
+            Phase.PLAYING -> if (state.current in state.decisions) listOf(state.current) else othersInOrder()
+            Phase.FINISHED -> emptyList()
+        }
         return RoundView(
             roundNo = roundNo,
             mySeat = seat,
@@ -56,7 +62,7 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             lastDiscardSeat = state.lastDiscardSeat,
             robTile = state.robTile,
             robSeat = state.current.takeIf { state.robTile != null },
-            legal = if (seat in waiting) state.decisions.getValue(seat).legal.toList() else emptyList(),
+            legal = decision?.legal?.toList().orEmpty(),
             waitingFor = waiting,
             passedHu = player.passedHu,
             payments = state.payments.toList(),
@@ -87,7 +93,6 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             seat != state.current -> {
                 // 有胡权而选碰、直杠同样视作放过。碰牌不解除，直杠要等实际补摸。
                 if (decision.score != null && action != Action.Hu) players[seat].passedHu = true
-                if (action == Action.Pass) events += RoundEvent.Passed(seat)
                 if (allAnswered()) resolveResponses()
             }
             action == Action.Hu -> {
