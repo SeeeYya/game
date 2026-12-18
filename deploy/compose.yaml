@@ -1,0 +1,75 @@
+# 邻水麻将正式部署。变量取自同目录 .env（模板见 .env.example）。
+#
+#   正式运行（含 Tunnel）：docker compose --profile tunnel up -d
+#   只起服务端：          docker compose up -d
+#   本机开发：            tools/dev-up.sh（叠加 compose.dev.yaml）
+#
+# game-server 不映射宿主机端口，只在 Compose 网络内通过 http://game-server:8080 提供服务。
+
+name: linshui-mj
+
+services:
+  game-server:
+    image: ${MJ_IMAGE:-linshui-mj/game-server}:${MJ_TAG:-latest}
+    build:
+      # 构建前需先执行 ./gradlew :server:buildFatJar，推荐直接用 tools/build-image.sh
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        MJ_UID: ${MJ_UID:-1000}
+        MJ_GID: ${MJ_GID:-1000}
+    restart: unless-stopped
+    mem_limit: 768m
+    stop_grace_period: 30s
+    environment:
+      # 端口和数据库路径固定，Tunnel 目标与备份脚本都依赖这两个值
+      MJ_PORT: "8080"
+      MJ_DB: /data/mj.db
+      JAVA_OPTS: ${JAVA_OPTS:--Xmx512m}
+      MJ_CLI_JAVA_OPTS: ${MJ_CLI_JAVA_OPTS:--Xmx96m}
+      MJ_ADMIN_TOKEN: ${MJ_ADMIN_TOKEN:-}
+      MJ_BOTS: ${MJ_BOTS:-false}
+      MJ_BOT_DELAY_MS: ${MJ_BOT_DELAY_MS:-800}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      # 目录需事先由宿主机用户创建（脚本会自动创建），否则 Docker 以 root 创建导致无法写入
+      - ./data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health | grep -q ok"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - mj
+
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-2026.12.2}
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      # Cloudflare 控制台创建 Tunnel 后给出的令牌。为空时 cloudflared 会直接报错退出。
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+      # auto 优先 QUIC（UDP 7844），UDP 不通时改成 http2（TCP 7844）
+      TUNNEL_TRANSPORT_PROTOCOL: ${TUNNEL_TRANSPORT_PROTOCOL:-auto}
+    depends_on:
+      game-server:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - mj
+
+networks:
+  mj: {}
