@@ -18,6 +18,21 @@ class VoiceResourcesTest {
         resources.openRawResource(id).use { assertTrue(it.read() >= 0, name) }
     }
 
+    @Test fun bothVoicesUseTheSameDiscardAndDrawRecordings() {
+        for (voice in Voice.entries) {
+            checkClip(TableSound.DISCARD, voice, "sfx_discard")
+            checkClip(TableSound.DRAW, voice, "sfx_draw")
+        }
+    }
+
+    @Test fun everyTableSoundUsesAnExistingRecording() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        for (sound in TableSound.entries) for (voice in Voice.entries) {
+            val path = resources.getString(sound.resource(voice))
+            assertTrue(path.endsWith(".mp3") || path.endsWith(".m4a"), path)
+        }
+    }
+
     @Test fun everyTileHasBothRecordings() {
         fun check(code: String, female: Int, male: String) {
             val sound = TableSound.report(Tiles.parse(code).single())

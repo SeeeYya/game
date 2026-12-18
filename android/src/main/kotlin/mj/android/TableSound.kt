@@ -3,16 +3,16 @@ package mj.android
 import mj.android.data.Voice
 import mj.rules.api.Tile
 
-internal enum class SoundKind(val delayMillis: Long) {
-    LANDING(320), DRAW(0), EFFECT(260), CALL(260), REPORT(400),
+internal enum class SoundKind(val delayMillis: Long, val leadingSilenceMillis: Long = 0) {
+    // 两段牌声按解码后首次达到 −40 dBFS 的时间补偿。摸牌最早只能在收到事件时播放。
+    LANDING(320, 229), DRAW(0, 182), CALL(260), REPORT(400);
+
+    fun startAt(now: Long, target: Long) = maxOf(now, target - leadingSilenceMillis)
 }
 
 internal enum class TableSound(val kind: SoundKind, private val female: Int, private val male: Int = female) {
-    DISCARD(SoundKind.LANDING, R.raw.discard),
-    DRAW(SoundKind.DRAW, R.raw.draw),
-    PENG(SoundKind.EFFECT, R.raw.peng),
-    GANG(SoundKind.EFFECT, R.raw.gang),
-    HU(SoundKind.EFFECT, R.raw.hu),
+    DISCARD(SoundKind.LANDING, R.raw.sfx_discard),
+    DRAW(SoundKind.DRAW, R.raw.sfx_draw),
 
     CALL_PENG(SoundKind.CALL, R.raw.call_f_peng, R.raw.call_m_peng),
     CALL_GANG(SoundKind.CALL, R.raw.call_f_gang, R.raw.call_m_gang),
