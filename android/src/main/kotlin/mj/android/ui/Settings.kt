@@ -1,0 +1,113 @@
+package mj.android.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import mj.android.BuildConfig
+import mj.android.net.ClientState
+import mj.android.net.summarizePings
+
+internal enum class SettingsPage { GENERAL, DIAGNOSTICS }
+
+@Composable
+internal fun Settings(
+    state: ClientState,
+    page: SettingsPage,
+    logout: (String) -> Unit,
+    onPage: (SettingsPage?) -> Unit,
+    version: String = BuildConfig.VERSION_NAME,
+) {
+    var address by remember(state.server) { mutableStateOf(state.server) }
+    val diagnostics = page == SettingsPage.DIAGNOSTICS
+    val back = { onPage(if (diagnostics) SettingsPage.GENERAL else null) }
+    Box(Modifier.fillMaxSize().background(Dark.copy(alpha = .34f)))
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.padding(12.dp).width(if (diagnostics) 540.dp else 420.dp)
+                .background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp, 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label(if (diagnostics) "网络诊断" else "设置", 21, Ink, true)
+                Spacer(Modifier.width(12.dp))
+                Label("v$version", 13, Jade)
+                Spacer(Modifier.weight(1f))
+                Link(if (diagnostics) "返回设置" else "关闭", Ink, back)
+            }
+            if (diagnostics) {
+                NetworkPanel(state, version)
+            } else {
+                Field("服务器地址", address, { address = it }, keyboard = KeyboardType.Uri)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Pill("网络诊断", fill = Jade, ink = Paper) { onPage(SettingsPage.DIAGNOSTICS) }
+                    Spacer(Modifier.weight(1f))
+                    Link(if (state.server == address) "退出登录" else "保存地址并退出", Red) {
+                        onPage(null)
+                        logout(address)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkPanel(state: ClientState, version: String) {
+    val data = state.diagnostics
+    val pings = remember(data.samples) { summarizePings(data.samples) }
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Label(data.network, 15, Jade, true)
+        Label(state.server, 14, Ink, lines = 2)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Metric("Ping 中位数", pings.medianLabel)
+        Metric("P95", pings.p95Label)
+        Metric("样本数", pings.count.toString())
+        Metric("断线次数", data.reconnects.size.toString())
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Label("本次启动以来的重连耗时", 14, Ink, true)
+        Spacer(Modifier.weight(1f))
+        Pill("复制报告", fill = Jade, ink = Paper) {
+            val time = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
+            val report = data.report(time, version, state.server)
+            context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("邻水麻将网络诊断", report))
+            Toast.makeText(context, "已复制诊断报告", Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (data.reconnects.isEmpty()) {
+        Label("暂无断线记录", 14, Jade)
+    } else {
+        Column(Modifier.heightIn(max = 90.dp).verticalScroll(rememberScrollState())) {
+            for (i in data.reconnects.indices.reversed()) {
+                Row(Modifier.fillMaxWidth().height(29.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label("第 ${i + 1} 次", 14, Ink, modifier = Modifier.weight(1f))
+                    Label(data.reconnectLabel(i), 15, Jade, true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Metric(title: String, value: String) {
+    Column(Modifier.weight(1f).background(Dark, RoundedCornerShape(10.dp)).padding(10.dp, 9.dp)) {
+        Label(title, 12, Mist)
+        Label(value, 17, Gold, true)
+    }
+}

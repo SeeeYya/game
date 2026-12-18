@@ -31,6 +31,7 @@ data class ClientState(
     val history: MatchHistory? = null,
     /** 收到 Welcome 后为 true：下一条 RoomUpdate 无论版本号大小都作为新基线（服务端可能已回退）。 */
     val resync: Boolean = false,
+    val diagnostics: NetworkDiagnostics = NetworkDiagnostics(),
 )
 
 /** 出牌发出后等待 ActionResult 的最长时间，超时后清除待确认状态，允许重新操作。 */
@@ -64,12 +65,20 @@ fun ApiError.display(): String = when (code) {
 
 fun RoomView.name(seat: Int) = match?.players?.get(seat)?.nickname ?: seats[seat]?.player?.nickname ?: "${seat + 1} 号位"
 
+// 网络切换与 WebSocket 异常可能先后到达，只有离开 ONLINE 时才开始计时。
+fun ClientState.reconnecting(now: Long) = copy(
+    connection = Connection.RECONNECTING,
+    latency = null,
+    diagnostics = if (connection == Connection.ONLINE) diagnostics.disconnected(now) else diagnostics,
+)
+
 fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
     is ServerMsg.Welcome -> {
         val sameRoom = msg.roomId != null && msg.roomId == roomId
         val keepResults = msg.roomId == null && room?.status == RoomStatus.FINISHED
         copy(
             connection = Connection.ONLINE,
+            diagnostics = diagnostics.connected(now),
             player = msg.player,
             roomId = if (keepResults) roomId else msg.roomId,
             room = room.takeIf { sameRoom || keepResults },
@@ -79,7 +88,10 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
         )
     }
     is ServerMsg.Lobby -> copy(lobby = msg.lobby)
-    is ServerMsg.Pong -> copy(latency = (now - msg.clientTime).coerceAtLeast(0))
+    is ServerMsg.Pong -> {
+        val elapsed = (now - msg.clientTime).coerceAtLeast(0)
+        copy(latency = elapsed, diagnostics = diagnostics.copy(samples = diagnostics.samples + elapsed))
+    }
     is ServerMsg.Error -> copy(notice = msg.error.display())
     is ServerMsg.ActionResult -> if (msg.actionId == pending?.message?.actionId) {
         copy(pending = null, notice = if (msg.ok) notice else msg.error?.display() ?: "操作未成功")

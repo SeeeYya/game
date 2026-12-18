@@ -4,10 +4,15 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import mj.android.net.ClientState
 import mj.android.net.MatchHistory
+import mj.android.net.NetworkDiagnostics
 import mj.android.ui.GameApp
+import mj.android.ui.Settings
+import mj.android.ui.SettingsPage
 import mj.shared.RoomStatus
 import mj.shared.RoomView
 import org.junit.Test
@@ -23,6 +28,14 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenTest {
     @Test fun login() = capture("login", ClientState(BuildConfig.DEFAULT_SERVER_URL))
+    @Test fun settings() = capture("settings", Fixtures.state, SettingsPage.GENERAL)
+    @Test fun diagnostics() = capture("diagnostics", Fixtures.state.copy(
+        diagnostics = NetworkDiagnostics(
+            network = "Wi-Fi",
+            samples = listOf(27, 30, 52, 28, 39, 28, 23, 31, 96, 27, 25, 24, 28, 23, 40, 35, 41, 39, 36, 28),
+            reconnects = listOf(720, 2613, 438),
+        ),
+    ), SettingsPage.DIAGNOSTICS)
     @Test fun lobby() = capture("lobby", Fixtures.state)
     @Test fun waiting() = room("waiting", Fixtures.waiting)
     @Test fun dingQue() = room("dingque", Fixtures.playing(Fixtures.dingQue))
@@ -45,12 +58,21 @@ class ScreenTest {
     private fun room(name: String, room: RoomView) =
         capture(name, Fixtures.state.copy(roomId = room.roomId, room = room))
 
-    private fun capture(name: String, state: ClientState) {
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun capture(name: String, state: ClientState, settings: SettingsPage? = null) {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             val activity = controller.get()
-            activity.setContent { GameApp(state, {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}) }
+            activity.setContent {
+                GameApp(state, {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
+                if (settings != null) {
+                    // 使用固定示例版本，避免每次提交改变截图。
+                    Settings(state, settings, {}, {}, version = "0.1.24+0b22ff0")
+                }
+            }
             shadowOf(Looper.getMainLooper()).idle()
-            activity.findViewById<View>(android.R.id.content).captureRoboImage("screenshots/$name.png")
+            val path = "screenshots/$name.png"
+            if (settings == null) activity.findViewById<View>(android.R.id.content).captureRoboImage(path)
+            else captureScreenRoboImage(path)
         }
     }
 }

@@ -1,8 +1,25 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+fun git(vararg args: String) = providers.exec {
+    workingDir(rootDir)
+    commandLine("git", *args)
+}.standardOutput.asText.get().trim()
+
+val buildNumber = providers.gradleProperty("mj.versionCode").orNull ?: git("rev-list", "--count", "HEAD")
+val revision = git("rev-parse", "--short", "HEAD")
+val signingFile = rootProject.file("keystore.properties")
+val signing = Properties().apply {
+    if (signingFile.isFile) signingFile.reader(Charsets.UTF_8).use { load(it) }
+}
+val signingReady = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
+    !signing.getProperty(it).isNullOrBlank()
 }
 
 android {
@@ -13,10 +30,31 @@ android {
         applicationId = "app.linshui.mahjong"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = buildNumber.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }
+            ?: throw GradleException("mj.versionCode 必须是 1 至 2100000000 之间的整数")
+        versionName = "0.1.$buildNumber+$revision"
         // 登录页可修改，此处仅为默认值。开发阶段为本机局域网地址。
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"${providers.gradleProperty("mj.serverUrl").getOrElse("http://192.168.10.40:18300")}\"")
+    }
+
+    signingConfigs {
+        if (signingReady) {
+            create("release") {
+                storeFile = rootProject.file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
 
     buildFeatures {
@@ -40,6 +78,15 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties", "META-INF/*.kotlin_module")
+    }
+}
+
+// 只在构建 release 时检查，未配置签名的开发机仍可跑 debug 和单元测试。
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (!signingReady) {
+            throw GradleException("仓库根目录缺少有效的 keystore.properties，请运行 tools/build-release.sh 或恢复签名备份")
+        }
     }
 }
 
