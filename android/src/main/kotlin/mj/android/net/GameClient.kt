@@ -1,0 +1,219 @@
+package mj.android.net
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.websocket.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import mj.android.data.Prefs
+import mj.rules.api.Action
+import mj.shared.*
+import java.net.URI
+import java.util.UUID
+
+internal fun serverAddress(input: String): String? {
+    val value = input.trim().trimEnd('/')
+    val uri = runCatching { URI(value) }.getOrNull() ?: return null
+    return value.takeIf {
+        uri.scheme in listOf("http", "https") && uri.host != null && uri.port <= 65535 &&
+            uri.userInfo == null && uri.query == null && uri.fragment == null
+    }
+}
+
+internal fun socketAddress(server: String, token: String) =
+    server.replaceFirst("http", "ws") + "/ws?token=" + token.encodeURLParameter()
+
+class GameClient(app: Application) : AndroidViewModel(app) {
+    private val prefs = Prefs(app)
+    private val http = HttpClient(OkHttp) {
+        install(ContentNegotiation) { json(MjJson) }
+        install(WebSockets)
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 15_000
+        }
+    }
+    private val mutable = MutableStateFlow(ClientState(prefs.server))
+    val state = mutable.asStateFlow()
+    private var session: Job? = null
+    private var outgoing: Channel<ClientMsg>? = null
+    private val networkChanges = MutableStateFlow(0L)
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = networkChanges.update { it + 1 }
+        override fun onLost(network: Network) = networkChanges.update { it + 1 }
+    }
+
+    init {
+        connectivity.registerDefaultNetworkCallback(callback)
+        restore()
+    }
+
+    fun restore() {
+        val token = prefs.auth?.token ?: return
+        authenticate(prefs.server, null, token)
+    }
+
+    fun login(address: String, request: RedeemRequest) {
+        val server = serverAddress(address) ?: return invalidAddress()
+        prefs.save(server, prefs.auth.takeIf { server == prefs.server })
+        authenticate(server, request, null)
+    }
+
+    private fun invalidAddress() {
+        mutable.update { it.copy(notice = "请输入有效的 http 或 https 服务器地址") }
+    }
+
+    fun logout(address: String = state.value.server) {
+        val server = serverAddress(address) ?: return invalidAddress()
+        session?.cancel()
+        outgoing = null
+        prefs.save(server, null)
+        mutable.value = ClientState(server)
+    }
+
+    private fun authenticate(server: String, request: RedeemRequest?, token: String?) {
+        session?.cancel()
+        mutable.value = ClientState(server, Connection.AUTHENTICATING)
+        session = viewModelScope.launch {
+            val auth = try {
+                val response = if (request == null) {
+                    http.post("$server/api/session") {
+                        contentType(ContentType.Application.Json)
+                        setBody(SessionRequest(requireNotNull(token)))
+                    }
+                } else {
+                    http.post("$server/api/redeem") {
+                        contentType(ContentType.Application.Json)
+                        setBody(request)
+                    }
+                }
+                val body = response.bodyAsText()
+                if (!response.status.isSuccess()) {
+                    val error = MjJson.decodeFromString<ApiError>(body)
+                    if (error.code == ErrorCode.INVALID_TOKEN) prefs.save(server, null)
+                    mutable.value = ClientState(server, notice = error.display(), canRestore = prefs.auth != null)
+                    return@launch
+                }
+                MjJson.decodeFromString<AuthResponse>(body)
+            } catch (e: Exception) {
+                ensureActive()
+                mutable.value = ClientState(server, notice = "登录失败，请检查地址和网络", canRestore = prefs.auth != null)
+                return@launch
+            }
+            ensureActive()
+            prefs.save(server, auth)
+            mutable.value = ClientState(server, Connection.CONNECTING, auth.player)
+            networkChanges.collectLatest {
+                if (state.value.connection == Connection.ONLINE) {
+                    mutable.update { it.copy(connection = Connection.RECONNECTING, latency = null) }
+                }
+                reconnect(socketAddress(server, auth.token))
+            }
+        }
+    }
+
+    private suspend fun reconnect(url: String) {
+        var failures = 0
+        while (currentCoroutineContext().isActive) {
+            var welcomed = false
+            try {
+                val socket = http.webSocketSession(url)
+                try {
+                    val first = withTimeout(15_000) { socket.receiveMessage() }
+                    if (first !is ServerMsg.Welcome) {
+                        if (first is ServerMsg.Error) {
+                            if (first.error.code == ErrorCode.INVALID_TOKEN) logout()
+                            mutable.update { it.reduce(first, System.currentTimeMillis()) }
+                        }
+                        error("Expected Welcome")
+                    }
+                    welcomed = true
+                    exchange(socket, first)
+                } finally {
+                    socket.cancel()
+                }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+            } finally {
+                outgoing = null
+                if (currentCoroutineContext().isActive) {
+                    mutable.update { it.copy(connection = Connection.RECONNECTING, latency = null) }
+                }
+            }
+            failures = if (welcomed) 0 else failures + 1
+            delay(backoffMillis(failures))
+        }
+    }
+
+    private suspend fun WebSocketSession.receiveMessage(): ServerMsg {
+        while (true) {
+            val frame = incoming.receive()
+            if (frame is Frame.Text) return decodeFrame(frame.readText())
+        }
+    }
+
+    // 收发和界面事件在主协程上串行更新，断线后只保留尚未确认的 Play。
+    private suspend fun exchange(socket: WebSocketSession, first: ServerMsg.Welcome) = coroutineScope {
+        val queue = Channel<ClientMsg>(Channel.BUFFERED)
+        outgoing = queue
+        mutable.update { it.reduce(first, System.currentTimeMillis()) }
+        state.value.pending?.let { queue.send(it.message) }
+        launch {
+            for (message in queue) {
+                socket.send(Frame.Text(MjJson.encodeToString(ClientMsg.serializer(), message)))
+            }
+        }
+        launch {
+            while (isActive) {
+                queue.send(ClientMsg.Ping(System.currentTimeMillis()))
+                delay(15_000)
+            }
+        }
+        while (isActive) {
+            val message = withTimeout(45_000) { socket.receiveMessage() }
+            mutable.update { it.reduce(message, System.currentTimeMillis()) }
+        }
+    }
+
+    fun dismissNotice() = mutable.update { it.copy(notice = null) }
+
+    fun send(message: ClientMsg) {
+        if (message == ClientMsg.LeaveRoom && state.value.room?.status == RoomStatus.FINISHED) {
+            mutable.update { it.copy(room = null, roomId = null, pending = null) }
+            return
+        }
+        if (outgoing?.trySend(message)?.isSuccess != true) {
+            mutable.update { it.copy(notice = "连接暂不可用，请稍后重试") }
+        } else if (message is ClientMsg.Play) {
+            mutable.update { it.copy(pending = PendingPlay(message)) }
+        }
+    }
+
+    fun play(roundNo: Int, decisionId: Int, action: Action) {
+        val round = state.value.room?.round ?: return
+        if (roundNo != round.roundNo || decisionId != round.decisionId ||
+            action !in round.legal || state.value.pending != null) return
+        send(ClientMsg.Play(UUID.randomUUID().toString(), roundNo, decisionId, action))
+    }
+
+    override fun onCleared() {
+        connectivity.unregisterNetworkCallback(callback)
+        http.close()
+    }
+}
