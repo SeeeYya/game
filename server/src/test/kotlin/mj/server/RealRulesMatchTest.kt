@@ -1,0 +1,65 @@
+package mj.server
+
+import mj.rules.api.Phase
+import mj.rules.game.LinshuiRounds
+import mj.rules.scoring.LinshuiScoring
+import mj.server.room.Bot
+import mj.shared.ClientMsg
+import mj.shared.RoomStatus
+import mj.shared.RoomView
+import mj.shared.ServerMsg
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** 用真实规则引擎（T1 + T2）跑完整场，验证服务端与规则的集成。 */
+class RealRulesMatchTest {
+    private val rules = LinshuiRounds(LinshuiScoring)
+
+    private suspend fun Socket.playRound(): RoomView {
+        sendMsg(ClientMsg.SetReady(true))
+        var previous = room()
+        while (previous.status == RoomStatus.PLAYING) {
+            val round = previous.round!!
+            assertEquals(0, round.mySeat)
+            if (round.phase == Phase.PLAYING) {
+                assertTrue(round.myHand.size + round.seats[0].melds.size * 3 in 13..14 || round.seats[0].won != null)
+            }
+            if (round.legal.isNotEmpty()) {
+                sendMsg(ClientMsg.Play(UUID.randomUUID().toString(), round.roundNo, round.decisionId, Bot.choose(round)))
+                assertTrue(expect<ServerMsg.ActionResult>().ok)
+            }
+            previous = room()
+        }
+        return previous
+    }
+
+    @Test
+    fun eightRoundsAgainstThreeBots() = withDatabase { config ->
+        serve(config, rules) {
+            val socket = player()
+            socket.create(8)
+            socket.addBots(3)
+            var last: RoomView? = null
+            for (n in 1..8) {
+                val view = socket.playRound()
+                assertEquals(n, view.history.size)
+                val result = view.history.last()
+                assertEquals(0, result.net.sum())
+                // 每笔收付都能对上本局净分。
+                val fromPayments = IntArray(4)
+                result.payments.forEach { fromPayments[it.from] -= it.amount; fromPayments[it.to] += it.amount }
+                assertEquals(result.net, fromPayments.toList())
+                last = view
+            }
+            assertEquals(RoomStatus.FINISHED, last!!.status)
+            val wins = last.history.flatMap { it.wins }
+            println("real rules: ${wins.size} wins, patterns=${wins.map { it.score.pattern + " " + it.score.total }}, chaJiao rounds=${last.history.count { it.chaJiao.isNotEmpty() }}")
+            assertTrue(wins.isNotEmpty())
+            assertTrue(wins.all { w -> w.score.items.sumOf { it.fan } == w.score.total })
+            for (seat in 0..3) assertEquals(last.history.sumOf { it.net[seat] }, last.seats[seat]!!.total)
+            assertEquals(0, last.seats.sumOf { it!!.total })
+        }
+    }
+}
