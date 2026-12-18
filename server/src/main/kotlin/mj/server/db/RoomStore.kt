@@ -1,8 +1,11 @@
 package mj.server.db
 
 import mj.server.room.RoomState
+import mj.shared.MatchDetail
+import mj.shared.MatchSummary
 import mj.shared.MjJson
 import mj.shared.ServerMsg.ActionResult
+import java.sql.Connection
 
 internal data class RecordedAction(val playerId: String, val result: ActionResult)
 
@@ -10,6 +13,37 @@ internal class RoomStore(private val db: Database) {
     fun activeRooms(): List<RoomState> = db.read {
         query("SELECT json FROM rooms WHERE status <> 'FINISHED'") { it.getString(1) }
     }.map { MjJson.decodeFromString(it) }
+
+    fun load(id: String): RoomState {
+        val json = db.read {
+            query("SELECT json FROM rooms WHERE id = ?", id) { it.getString(1) }.singleOrNull()
+        } ?: error("房间不存在：$id")
+        return MjJson.decodeFromString(json)
+    }
+
+    fun matches(playerId: String): List<MatchSummary> = db.read {
+        query(
+            """SELECT m.json FROM match_players p JOIN matches m ON m.room_id = p.room_id
+               WHERE p.player_id = ? ORDER BY m.started_at DESC, m.rowid DESC LIMIT 50""",
+            playerId,
+        ) { it.getString(1) }
+    }.map { MjJson.decodeFromString(it) }
+
+    fun match(playerId: String, roomId: String): MatchDetail? {
+        // 同一读事务内取摘要和结算，避免恰逢结算或管理员关房时读到不同版本。
+        val (summary, results) = db.transaction {
+            val json = query(
+                """SELECT m.json FROM match_players p JOIN matches m ON m.room_id = p.room_id
+                   WHERE p.player_id = ? AND p.room_id = ?""",
+                playerId, roomId,
+            ) { it.getString(1) }.singleOrNull() ?: return@transaction null
+            val rounds = query(
+                "SELECT json FROM round_results WHERE room_id = ? ORDER BY round_no", roomId,
+            ) { it.getString(1) }
+            json to rounds
+        } ?: return null
+        return MatchDetail(MjJson.decodeFromString(summary), results.map { MjJson.decodeFromString(it) })
+    }
 
     fun insert(room: RoomState): Boolean {
         val json = MjJson.encodeToString(room)
@@ -44,6 +78,9 @@ internal class RoomStore(private val db: Database) {
                 after.version, after.status.name, json, if (admin) 1 else 0, after.id, before.version,
             )
             if (changed == 0) return@transaction false
+            if (before.status != after.status || before.startedAt != after.startedAt) {
+                after.matchSummary()?.let { saveMatch(it, first = before.startedAt == null) }
+            }
             if (action != null) {
                 update(
                     "INSERT INTO processed_actions(room_id, action_id, player_id, json) VALUES (?, ?, ?, ?)",
@@ -60,12 +97,24 @@ internal class RoomStore(private val db: Database) {
         }
     }
 
+    private fun Connection.saveMatch(summary: MatchSummary, first: Boolean) {
+        val json = MjJson.encodeToString(summary)
+        if (first) {
+            update(
+                "INSERT INTO matches(room_id, started_at, json) VALUES (?, ?, ?)",
+                summary.roomId, summary.startedAt, json,
+            )
+            for (player in summary.players) {
+                update("INSERT INTO match_players(player_id, room_id) VALUES (?, ?)", player.id, summary.roomId)
+            }
+        } else {
+            check(update("UPDATE matches SET json = ? WHERE room_id = ?", json, summary.roomId) == 1)
+        }
+    }
+
     fun closeRoom(id: String) {
         while (true) {
-            val json = db.read {
-                query("SELECT json FROM rooms WHERE id = ?", id) { it.getString(1) }.singleOrNull()
-            } ?: error("房间不存在：$id")
-            val room = MjJson.decodeFromString<RoomState>(json)
+            val room = load(id)
             if (room.finished || save(room, room.finish().copy(version = room.version + 1), admin = true)) return
         }
     }

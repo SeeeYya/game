@@ -1,10 +1,14 @@
 package mj.server
 
+import io.ktor.client.call.body
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import mj.rules.api.Phase
 import mj.rules.game.LinshuiRounds
 import mj.rules.scoring.LinshuiScoring
 import mj.server.room.Bot
 import mj.shared.ClientMsg
+import mj.shared.MatchDetail
 import mj.shared.RoomStatus
 import mj.shared.RoomView
 import mj.shared.ServerMsg
@@ -38,7 +42,8 @@ class RealRulesMatchTest {
     @Test
     fun eightRoundsAgainstThreeBots() = withDatabase { config ->
         serve(config, rules) {
-            val socket = player()
+            val auth = account()
+            val socket = open(auth)
             socket.create(8)
             socket.addBots(3)
             var last: RoomView? = null
@@ -54,6 +59,9 @@ class RealRulesMatchTest {
                 last = view
             }
             assertEquals(RoomStatus.FINISHED, last!!.status)
+            val detail = http.get("/api/matches/${last.roomId}") { bearerAuth(auth.token) }.body<MatchDetail>()
+            assertEquals(last.match, detail.summary)
+            assertEquals(last.history, detail.rounds)
             val wins = last.history.flatMap { it.wins }
             println("real rules: ${wins.size} wins, patterns=${wins.map { it.score.pattern + " " + it.score.total }}, chaJiao rounds=${last.history.count { it.chaJiao.isNotEmpty() }}")
             assertTrue(wins.isNotEmpty())

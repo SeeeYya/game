@@ -41,6 +41,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
         val view = RoomView(
             state.id, state.version, state.status, state.totalRounds, state.roundNo,
             state.seats, seat, round?.view(seat), state.history, state.dissolve,
+            match = if (state.finished) state.matchSummary() else null,
         )
         return ServerMsg.RoomUpdate(view, events)
     }
@@ -62,7 +63,8 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
     }
 
     fun adminClosed(): Change {
-        state = state.finish().copy(version = state.version + 1)
+        // 关房时间由 CLI 事务确定，最终广播与战绩查询使用同一份快照。
+        state = store.load(state.id)
         round = null
         return Change(state, reason = "管理员关闭房间")
     }
@@ -105,6 +107,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
         return Change(
             next.copy(
                 status = RoomStatus.PLAYING, seeds = next.seeds + seed, snapshot = started.snapshot(),
+                startedAt = next.startedAt ?: System.currentTimeMillis(),
                 seats = next.seats.map { it!!.copy(ready = false) },
             ),
             listOf(RoundEvent.Dealt(dealer)),
@@ -141,8 +144,8 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
                     state.copy(snapshot = current.snapshot())
                 } else {
                     val final = state.roundNo == state.totalRounds
-                    state.copy(
-                        status = if (final) RoomStatus.FINISHED else RoomStatus.BETWEEN_ROUNDS,
+                    val settled = state.copy(
+                        status = RoomStatus.BETWEEN_ROUNDS,
                         history = state.history + ended,
                         snapshot = null,
                         dissolve = null,
@@ -150,6 +153,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
                             member!!.copy(total = member.total + ended.net[seat], ready = !final && member.player.isBot)
                         },
                     )
+                    if (final) settled.finish() else settled
                 }
                 Change(next, result.events, record(null))
             }

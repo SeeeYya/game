@@ -41,6 +41,18 @@ class Database(path: String) : Closeable {
             )
             statement.executeUpdate("CREATE INDEX IF NOT EXISTS closed_rooms ON rooms(id) WHERE admin_closed = 1")
             statement.executeUpdate(
+                """CREATE TABLE IF NOT EXISTS matches (
+                    room_id TEXT PRIMARY KEY REFERENCES rooms(id), started_at INTEGER NOT NULL,
+                    json TEXT NOT NULL
+                )"""
+            )
+            statement.executeUpdate(
+                """CREATE TABLE IF NOT EXISTS match_players (
+                    player_id TEXT NOT NULL, room_id TEXT NOT NULL REFERENCES matches(room_id),
+                    PRIMARY KEY (player_id, room_id)
+                )"""
+            )
+            statement.executeUpdate(
                 """CREATE TABLE IF NOT EXISTS round_results (
                     room_id TEXT NOT NULL REFERENCES rooms(id), round_no INTEGER NOT NULL,
                     seed INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (room_id, round_no)
