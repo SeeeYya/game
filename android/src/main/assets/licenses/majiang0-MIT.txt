@@ -1,0 +1,55 @@
+https://github.com/dnasdw/majiang0
+Commit: 97adf1a5e457d7922278300860a0043b794fc761
+Files in Assets/Audio/Mahjong/male/
+  mjt1_1.mp3 -> res/raw/voice_m_1_1.mp3
+  mjt1_2.mp3 -> res/raw/voice_m_1_2.mp3
+  mjt1_3.mp3 -> res/raw/voice_m_1_3.mp3
+  mjt1_4.mp3 -> res/raw/voice_m_1_4.mp3
+  mjt1_5.mp3 -> res/raw/voice_m_1_5.mp3
+  mjt1_6.mp3 -> res/raw/voice_m_1_6.mp3
+  mjt1_7.mp3 -> res/raw/voice_m_1_7.mp3
+  mjt1_8.mp3 -> res/raw/voice_m_1_8.mp3
+  mjt1_9.mp3 -> res/raw/voice_m_1_9.mp3
+  mjt2_1.mp3 -> res/raw/voice_m_2_1.mp3
+  mjt2_2.mp3 -> res/raw/voice_m_2_2.mp3
+  mjt2_3.mp3 -> res/raw/voice_m_2_3.mp3
+  mjt2_4.mp3 -> res/raw/voice_m_2_4.mp3
+  mjt2_5.mp3 -> res/raw/voice_m_2_5.mp3
+  mjt2_6.mp3 -> res/raw/voice_m_2_6.mp3
+  mjt2_7.mp3 -> res/raw/voice_m_2_7.mp3
+  mjt2_8.mp3 -> res/raw/voice_m_2_8.mp3
+  mjt2_9.mp3 -> res/raw/voice_m_2_9.mp3
+  mjt3_1.mp3 -> res/raw/voice_m_3_1.mp3
+  mjt3_2.mp3 -> res/raw/voice_m_3_2.mp3
+  mjt3_3.mp3 -> res/raw/voice_m_3_3.mp3
+  mjt3_4.mp3 -> res/raw/voice_m_3_4.mp3
+  mjt3_5.mp3 -> res/raw/voice_m_3_5.mp3
+  mjt3_6.mp3 -> res/raw/voice_m_3_6.mp3
+  mjt3_7.mp3 -> res/raw/voice_m_3_7.mp3
+  mjt3_8.mp3 -> res/raw/voice_m_3_8.mp3
+  mjt3_9.mp3 -> res/raw/voice_m_3_9.mp3
+  mjt4_5.mp3 -> res/raw/voice_m_4_5.mp3
+  mjt4_6.mp3 -> res/raw/voice_m_4_6.mp3
+  mjt4_7.mp3 -> res/raw/voice_m_4_7.mp3
+
+MIT License
+
+Copyright (c) 2023 Sun Daowen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

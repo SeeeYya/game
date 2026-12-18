@@ -55,12 +55,12 @@ def win():
     return samples
 
 
-def write(name, samples):
+def write(name, samples, level=0.15):
     for i in range(len(samples)):
         samples[i] *= min(1, i / (0.001 * RATE), (len(samples) - 1 - i) / (0.025 * RATE))
     # 统一均方根响度，软限幅给瞬态留出余量。
     rms = math.sqrt(sum(x * x for x in samples) / len(samples))
-    pcm = [round(26000 * math.tanh(0.15 * x / rms)) for x in samples]
+    pcm = [round(26000 * math.tanh(level * x / rms)) for x in samples]
     with wave.open(str(RAW / f"{name}.wav"), "wb") as output:
         output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
         output.writeframes(struct.pack(f"<{len(pcm)}h", *pcm))
@@ -70,6 +70,8 @@ if __name__ == "__main__":
     RAW.mkdir(parents=True, exist_ok=True)
     # 每次敲击依次指定起始秒数、音高倍率、强度和桌面共鸣比重。
     write("discard", tiles(0.18, [(0, 1.00, 1.0, 0.85), (0.019, 1.07, 0.26, 0.4)]))
+    # 摸牌只轻碰一下，减弱桌面共鸣和响度。
+    write("draw", tiles(0.12, [(0, 0.92, 1.0, 0.25)]), level=0.055)
     write("peng", tiles(0.34, [(0, 1.12, 0.82, 0.48), (0.077, 0.97, 1.0, 0.72),
                                (0.156, 1.04, 0.66, 0.55)]))
     write("gang", tiles(0.52, [(0, 0.87, 0.61, 1.1), (0.056, 0.92, 0.51, 0.95),

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
             GameApp(
                 state, client::send, client::play, client::login, client::restore, client::logout,
                 client::dismissNotice, client::showHistory, client::backFromHistory, client::setSoundEnabled,
+                client::setVoiceEnabled, client::setVoice, client::setVibrationEnabled,
             )
         }
     }
