@@ -58,7 +58,7 @@ internal object Fixtures {
         null, null, Suit.NUMBERED.map { Action.DingQue(it) }, listOf(0, 2, 3), false, emptyList(), null)
 
     val actions = dingQue.copy(
-        phase = Phase.PLAYING, decisionId = 24, wallRemaining = 38, currentSeat = 0,
+        phase = Phase.PLAYING, decisionId = 24, wallRemaining = 38, currentSeat = 3,
         myHand = Tiles.parse("11123w 456s 22z"),
         seats = listOf(
             SeatView(0, 10, listOf(Meld(MeldKind.PENG, tile("3z"), 1)),
@@ -72,9 +72,12 @@ internal object Fixtures {
         ),
         lastDiscard = tile("1w"), lastDiscardSeat = 3,
         legal = listOf(Action.Pass, Action.Peng, Action.Gang(tile("1w")), Action.Hu),
-        waitingFor = listOf(0),
+        // 响应窗口：出牌者仍是 currentSeat，waitingFor 对所有人都列出其余三家。
+        waitingFor = listOf(0, 1, 2),
     )
-    val drawn = actions.copy(myHand = Tiles.parse("123w 456s 68p 123z"), myDrawn = tile("6p"),
+    /** 同一响应窗口中本人无操作（或已表态）时的视图。 */
+    val responding = actions.copy(legal = emptyList())
+    val drawn = actions.copy(currentSeat = 0, waitingFor = listOf(0), myHand = Tiles.parse("123w 456s 68p 123z"), myDrawn = tile("6p"),
         legal = Tiles.parse("68p").map { Action.Discard(it) }, lastDiscard = null, lastDiscardSeat = null)
     val other = actions.copy(currentSeat = 1, legal = emptyList(), waitingFor = listOf(1))
     val robbing = actions.copy(
@@ -87,6 +90,7 @@ internal object Fixtures {
         legal = listOf(Action.Pass, Action.Hu),
     )
     val melds = actions.copy(
+        currentSeat = 0, waitingFor = listOf(0),
         myHand = Tiles.parse("12z"), myDrawn = tile("2z"),
         seats = actions.seats.map { seat ->
             when (seat.seat) {

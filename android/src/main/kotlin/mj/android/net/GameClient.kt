@@ -127,7 +127,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                 if (state.value.connection == Connection.ONLINE) {
                     mutable.update { it.copy(connection = Connection.RECONNECTING, latency = null) }
                 }
-                reconnect(socketAddress(server, auth.token))
+                reconnect(server, auth.token)
             }
         }
     }
@@ -180,7 +180,8 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun reconnect(url: String) {
+    private suspend fun reconnect(server: String, token: String) {
+        val url = socketAddress(server, token)
         var failures = 0
         while (currentCoroutineContext().isActive) {
             var welcomed = false
@@ -189,10 +190,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                 try {
                     val first = withTimeout(15_000) { socket.receiveMessage() }
                     if (first !is ServerMsg.Welcome) {
-                        if (first is ServerMsg.Error) {
-                            if (first.error.code == ErrorCode.INVALID_TOKEN) logout()
-                            mutable.update { it.reduce(first, System.currentTimeMillis()) }
-                        }
+                        if (first is ServerMsg.Error) receive(first)
                         error("Expected Welcome")
                     }
                     welcomed = true
@@ -209,8 +207,32 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                 }
             }
             failures = if (welcomed) 0 else failures + 1
+            // 凭据失效时旧服务端直接断开而不发 Error，连续握手失败后核实一次，避免无限重连。
+            if (failures == SESSION_CHECK_FAILURES && sessionRevoked(server, token)) return expire()
             delay(backoffMillis(failures))
         }
+    }
+
+    /** 只有服务端明确返回 401 才视为凭据失效，网络错误等情况继续重连。 */
+    private suspend fun sessionRevoked(server: String, token: String): Boolean = try {
+        http.post("$server/api/session") {
+            contentType(ContentType.Application.Json)
+            setBody(SessionRequest(token))
+        }.status == HttpStatusCode.Unauthorized
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        false
+    }
+
+    // 回到登录页并清除凭据。logout 会取消当前会话协程，调用后不得再挂起。
+    private fun expire() {
+        logout()
+        mutable.update { it.copy(notice = ApiError(ErrorCode.INVALID_TOKEN, "").display()) }
+    }
+
+    private fun receive(message: ServerMsg) {
+        if (message is ServerMsg.Error && message.error.code == ErrorCode.INVALID_TOKEN) expire()
+        else mutable.update { it.reduce(message, System.currentTimeMillis()) }
     }
 
     private suspend fun WebSocketSession.receiveMessage(): ServerMsg {
@@ -239,7 +261,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         }
         while (isActive) {
             val message = withTimeout(45_000) { socket.receiveMessage() }
-            mutable.update { it.reduce(message, System.currentTimeMillis()) }
+            receive(message)
         }
     }
 
@@ -254,6 +276,11 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             mutable.update { it.copy(notice = "连接暂不可用，请稍后重试") }
         } else if (message is ClientMsg.Play) {
             mutable.update { it.copy(pending = PendingPlay(message)) }
+            // 服务端异常时可能永远收不到 ActionResult，超时后放开操作。
+            viewModelScope.launch {
+                delay(PENDING_TIMEOUT_MILLIS)
+                mutable.update { it.expirePending(message.actionId) }
+            }
         }
     }
 
