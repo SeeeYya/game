@@ -1,0 +1,168 @@
+package mj.server.room
+
+import kotlinx.coroutines.sync.Mutex
+import mj.rules.api.ApplyResult
+import mj.rules.api.RoundEvent
+import mj.rules.api.RoundFactory
+import mj.rules.api.RoundSetup
+import mj.rules.api.RoundView
+import mj.rules.api.SEATS
+import mj.server.auth.RequestError
+import mj.server.db.RecordedAction
+import mj.server.db.RoomStore
+import mj.shared.ApiError
+import mj.shared.ClientMsg
+import mj.shared.DissolveVote
+import mj.shared.ErrorCode
+import mj.shared.PlayerInfo
+import mj.shared.RoomSeat
+import mj.shared.RoomStatus
+import mj.shared.RoomView
+import mj.shared.ServerMsg
+import java.security.SecureRandom
+
+internal data class Change(
+    val state: RoomState,
+    val events: List<RoundEvent> = emptyList(),
+    val action: RecordedAction? = null,
+    val reason: String? = null,
+)
+
+/** 所有方法均在该房间的 mutex 内调用，直到提交、生成各家视图并入队完毕。 */
+internal class Room(initial: RoomState, private val factory: RoundFactory, private val store: RoomStore) {
+    val mutex = Mutex()
+    var botPending = false
+    var state = initial
+        private set
+    private var round = initial.snapshot?.let(factory::restore)
+    private val random = SecureRandom()
+
+    fun view(seat: Int, events: List<RoundEvent> = emptyList()): ServerMsg.RoomUpdate {
+        val view = RoomView(
+            state.id, state.version, state.status, state.totalRounds, state.roundNo,
+            state.seats, seat, round?.view(seat), state.history, state.dissolve,
+        )
+        return ServerMsg.RoomUpdate(view, events)
+    }
+
+    fun commit(block: Room.() -> Change): Change {
+        val change = try {
+            val proposal = block()
+            val next = if (proposal.state == state) state else proposal.state.copy(version = state.version + 1)
+            if (!store.save(state, next, proposal.action)) return adminClosed()
+            proposal.copy(state = next)
+        } catch (failure: Throwable) {
+            // apply 会原地改变 Round。写库失败时回到上次已提交的牌墙和决策状态。
+            if (failure !is RequestError) round = state.snapshot?.let(factory::restore)
+            throw failure
+        }
+        state = change.state
+        if (state.finished || state.snapshot == null) round = null
+        return change
+    }
+
+    fun adminClosed(): Change {
+        state = state.finish().copy(version = state.version + 1)
+        round = null
+        return Change(state, reason = "管理员关闭房间")
+    }
+
+    fun presence(index: Int, online: Boolean): Change {
+        val seat = state.seats[index]!!
+        val next = state.withSeat(index, seat.copy(online = online))
+        return if (online) Change(next) else voteResult(next)
+    }
+
+    fun join(player: PlayerInfo, requested: Int?): Change {
+        if (state.status != RoomStatus.WAITING) throw RequestError(ErrorCode.GAME_IN_PROGRESS, "本场已开局")
+        if (requested != null && requested !in 0 until SEATS) throw RequestError(ErrorCode.BAD_REQUEST, "座位无效")
+        val index = requested ?: state.seats.indexOfFirst { it == null }
+        if (index < 0) throw RequestError(ErrorCode.ROOM_FULL, "房间已满")
+        if (state.seats[index] != null) throw RequestError(ErrorCode.SEAT_TAKEN, "座位已有人")
+        return maybeStart(state.withSeat(index, RoomSeat(player, ready = player.isBot, online = true, total = 0)))
+    }
+
+    fun leave(index: Int): Change {
+        // 累计分属于同一场的四位玩家，局间也保留原阵容。
+        if (state.status != RoomStatus.WAITING) throw RequestError(ErrorCode.GAME_IN_PROGRESS, "本场已开局，请投票解散")
+        val next = state.withSeat(index, null)
+        val empty = next.seats.none { it != null && !it.player.isBot }
+        return Change(if (empty) next.finish() else next, reason = "已离座")
+    }
+
+    fun ready(index: Int, ready: Boolean): Change {
+        if (round != null) throw RequestError(ErrorCode.GAME_IN_PROGRESS, "本局进行中")
+        return maybeStart(state.withSeat(index, state.seats[index]!!.copy(ready = ready)))
+    }
+
+    private fun maybeStart(next: RoomState): Change {
+        if (!next.seats.all { it?.ready == true }) return Change(next)
+        val seed = random.nextLong()
+        val dealer = next.history.lastOrNull()?.nextDealer ?: random.nextInt(SEATS)
+        val setup = RoundSetup(next.roundNo + 1, dealer, factory.shuffledWall(seed), next.ruleVersion)
+        val started = factory.start(setup)
+        round = started
+        return Change(
+            next.copy(
+                status = RoomStatus.PLAYING, seeds = next.seeds + seed, snapshot = started.snapshot(),
+                seats = next.seats.map { it!!.copy(ready = false) },
+            ),
+            listOf(RoundEvent.Dealt(dealer)),
+        )
+    }
+
+    fun vote(index: Int, agree: Boolean): Change {
+        if (state.status == RoomStatus.WAITING || (!agree && state.dissolve == null)) {
+            throw RequestError(ErrorCode.BAD_REQUEST, "当前不能投票")
+        }
+        if (!agree) return Change(state.copy(dissolve = null))
+        val vote = state.dissolve ?: DissolveVote(index, List(SEATS) { null })
+        val votes = vote.votes.toMutableList().apply { set(index, true) }
+        return voteResult(state.copy(dissolve = vote.copy(votes = votes)))
+    }
+
+    private fun voteResult(next: RoomState): Change {
+        val checked = next.checkVote()
+        return Change(checked, reason = if (checked.finished) "投票解散" else null)
+    }
+
+    fun play(index: Int, request: ClientMsg.Play): Change {
+        val player = state.seats[index]!!.player
+        fun record(error: ApiError?) =
+            RecordedAction(player.id, ServerMsg.ActionResult(request.actionId, error == null, error))
+        fun reject(code: ErrorCode, message: String) = Change(state, action = record(ApiError(code, message)))
+        if (request.roundNo != state.roundNo) return reject(ErrorCode.STALE_DECISION, "局数已过期")
+        val current = round ?: return reject(ErrorCode.ROUND_FINISHED, "当前没有进行中的牌局")
+        return when (val result = current.apply(index, request.decisionId, request.action)) {
+            is ApplyResult.Rejected -> reject(ErrorCode.valueOf(result.code.name), result.message)
+            is ApplyResult.Ok -> {
+                val ended = current.result
+                val next = if (ended == null) {
+                    state.copy(snapshot = current.snapshot())
+                } else {
+                    val final = state.roundNo == state.totalRounds
+                    state.copy(
+                        status = if (final) RoomStatus.FINISHED else RoomStatus.BETWEEN_ROUNDS,
+                        history = state.history + ended,
+                        snapshot = null,
+                        dissolve = null,
+                        seats = state.seats.mapIndexed { seat, member ->
+                            member!!.copy(total = member.total + ended.net[seat], ready = !final && member.player.isBot)
+                        },
+                    )
+                }
+                Change(next, result.events, record(null))
+            }
+        }
+    }
+
+    fun nextBot(): RoundView? {
+        val current = round ?: return null
+        for ((index, seat) in state.seats.withIndex()) {
+            if (seat?.player?.isBot != true) continue
+            val view = current.view(index)
+            if (view.legal.isNotEmpty()) return view
+        }
+        return null
+    }
+}
