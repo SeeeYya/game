@@ -43,9 +43,22 @@ class WinEventTest {
         val round = prepareBuGang(hands)
         assertTrue(round.play(1, Action.Gang(five)).isEmpty())
         assertEquals(listOf(Action.Hu, Action.Pass), round.view(2).legal)
-        assertEquals(five, round.view(2).lastDiscard)
-        assertEquals(1, round.view(2).lastDiscardSeat)
+        for (seat in 0..3) {
+            val view = round.view(seat)
+            assertEquals(five, view.robTile)
+            assertEquals(1, view.robSeat)
+            assertEquals(tile("3p"), view.lastDiscard)
+            assertEquals(0, view.lastDiscardSeat)
+        }
         return round
+    }
+
+    private fun assertRobWindowClosed(round: Round) {
+        for (seat in 0..3) {
+            val view = round.view(seat)
+            assertNull(view.robTile)
+            assertNull(view.robSeat)
+        }
     }
 
     @Test
@@ -54,6 +67,7 @@ class WinEventTest {
         val restored = LinshuiRounds(LinshuiScoring).restore(round.snapshot())
         for (seat in 0..3) assertEquals(round.view(seat), restored.view(seat))
         val events = round.play(2, Action.Hu)
+        assertRobWindowClosed(round)
         assertEquals(events, restored.play(2, Action.Hu))
         assertEquals(listOf(Meld(MeldKind.PENG, five, 0)), round.view(0).seats[1].melds)
         assertFalse(five in round.view(1).myHand)
@@ -66,6 +80,7 @@ class WinEventTest {
     fun passingOnRobberyAllowsUpgradeAndBlocksHuUntilNextDraw() {
         val round = offerBuGang()
         val events = round.play(2, Action.Pass)
+        assertRobWindowClosed(round)
         val upgraded = Meld(MeldKind.BU_GANG, five, 0)
         assertEquals(listOf(RoundEvent.Passed(2), RoundEvent.Melded(1, upgraded), RoundEvent.Drew(1)), events)
         assertEquals(listOf(upgraded), round.view(1).seats[1].melds)
@@ -83,6 +98,7 @@ class WinEventTest {
         onlyEight[2] = onlyEight[2].replace("67w", "79w")
         val normal = prepareBuGang(onlyEight)
         normal.play(1, Action.Gang(five))
+        assertRobWindowClosed(normal)
         assertEquals(eight, normal.view(1).myDrawn)
         normal.discard(1, "8w")
         normal.play(2, Action.Hu)

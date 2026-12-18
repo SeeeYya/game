@@ -35,8 +35,6 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
     override fun view(seat: Int): RoundView {
         val player = players[seat]
         val waiting = state.decisions.filterValues { it.answer == null }.keys.toList()
-        // 接口没有单独的待抢杠字段。开窗时展示补杠牌和来源，不将其加入牌河。
-        val source = if (state.robTile != null) state.current else state.lastDiscardSeat
         return RoundView(
             roundNo = roundNo,
             mySeat = seat,
@@ -54,8 +52,10 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
                     other.missing != null, state.wins.find { it.seat == index },
                 )
             },
-            lastDiscard = state.robTile ?: source?.let { players[it].discards.last() },
-            lastDiscardSeat = source,
+            lastDiscard = state.lastDiscardSeat?.let { players[it].discards.last() },
+            lastDiscardSeat = state.lastDiscardSeat,
+            robTile = state.robTile,
+            robSeat = state.current.takeIf { state.robTile != null },
             legal = if (seat in waiting) state.decisions.getValue(seat).legal.toList() else emptyList(),
             waitingFor = waiting,
             passedHu = player.passedHu,
@@ -158,12 +158,13 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
     private fun hasPeng(tile: Tile) = current.melds.any { it.kind == MeldKind.PENG && it.tile == tile }
 
     private fun ownGang(tile: Tile) {
-        state.lastDiscardSeat = null
         if (!hasPeng(tile)) {
+            state.lastDiscardSeat = null
             meld(MeldKind.AN_GANG, tile)
         } else if (openResponses(tile, setOf(WinEvent.QIANG_GANG))) {
             state.robTile = tile
         } else {
+            state.lastDiscardSeat = null
             meld(MeldKind.BU_GANG, tile)
         }
     }

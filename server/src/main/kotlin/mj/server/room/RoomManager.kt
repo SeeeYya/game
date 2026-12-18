@@ -40,9 +40,16 @@ internal class RoomManager(
     init {
         for (saved in store.activeRooms()) {
             val room = Room(saved, factory, store)
-            if (saved.seats.any { it?.online == true && !it.player.isBot }) {
+            // 旧版未记录开局时间，升级时仍在打的房间从首次恢复时起计时。
+            val legacyMatch = saved.roundNo > 0 && saved.startedAt == null
+            if (legacyMatch || saved.seats.any { it?.online == true && !it.player.isBot }) {
                 room.commit {
-                    Change(saved.copy(seats = saved.seats.map { it?.copy(online = it.player.isBot) }))
+                    Change(
+                        saved.copy(
+                            seats = saved.seats.map { it?.copy(online = it.player.isBot) },
+                            startedAt = if (legacyMatch) System.currentTimeMillis() else saved.startedAt,
+                        )
+                    )
                 }
             }
             if (!room.state.finished) {

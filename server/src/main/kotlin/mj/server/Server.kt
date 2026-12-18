@@ -1,8 +1,10 @@
 package mj.server
 
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.application.install
@@ -49,6 +51,14 @@ import mj.shared.ServerMsg
 import mj.shared.SessionRequest
 import java.security.MessageDigest
 
+private fun ApplicationCall.bearerToken(): String {
+    val header = request.headers[HttpHeaders.Authorization].orEmpty()
+    if (!header.startsWith("Bearer ", ignoreCase = true)) {
+        throw RequestError(ErrorCode.INVALID_TOKEN, "登录凭据无效")
+    }
+    return header.substringAfter(' ').trim()
+}
+
 fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds(LinshuiScoring)) {
     val db = Database(config.db)
     val lifecycle = SupervisorJob()
@@ -56,7 +66,8 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
     monitor.subscribe(ApplicationStopping) { lifecycle.cancel() }
     monitor.subscribe(ApplicationStopped) { lifecycle.invokeOnCompletion { db.close() } }
     val accounts = Accounts(db)
-    val rooms = RoomManager(config, RoomStore(db), factory, background)
+    val store = RoomStore(db)
+    val rooms = RoomManager(config, store, factory, background)
 
     install(ContentNegotiation) { json(MjJson) }
     install(WebSockets) {
@@ -82,6 +93,20 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
         post("/api/session") {
             val request = call.receive<SessionRequest>()
             call.respond(withContext(Dispatchers.IO) { accounts.session(request.token) })
+        }
+        get("/api/matches") {
+            val token = call.bearerToken()
+            call.respond(withContext(Dispatchers.IO) { store.matches(accounts.session(token).player.id) })
+        }
+        get("/api/matches/{roomId}") {
+            val token = call.bearerToken()
+            val id = call.parameters["roomId"]!!
+            val detail = withContext(Dispatchers.IO) { store.match(accounts.session(token).player.id, id) }
+            if (detail == null) {
+                call.respond(HttpStatusCode.NotFound, ApiError(ErrorCode.ROOM_NOT_FOUND, "战绩不存在"))
+            } else {
+                call.respond(detail)
+            }
         }
         post("/api/admin/invites") {
             val admin = config.adminToken

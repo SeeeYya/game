@@ -1,14 +1,25 @@
 package mj.server
 
+import io.ktor.client.call.body
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import mj.server.db.Database
 import mj.server.db.RoomStore
 import mj.server.db.query
+import mj.server.db.update
 import mj.server.room.Bot
+import mj.shared.ApiError
 import mj.shared.AuthResponse
 import mj.shared.ClientMsg
+import mj.shared.ErrorCode
+import mj.shared.MatchDetail
+import mj.shared.MatchSummary
 import mj.shared.MjJson
 import mj.shared.RoomStatus
 import mj.shared.RoomView
@@ -16,10 +27,19 @@ import mj.shared.ServerMsg
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MatchTest {
+    private suspend fun TestServer.matches(auth: AuthResponse): List<MatchSummary> =
+        http.get("/api/matches") { bearerAuth(auth.token) }.body()
+
+    private suspend fun TestServer.detail(auth: AuthResponse, id: String): MatchDetail =
+        http.get("/api/matches/$id") { bearerAuth(auth.token) }.body()
+
     private suspend fun Socket.playRound(): RoomView {
         sendMsg(ClientMsg.SetReady(true))
         var previous = room()
@@ -36,6 +56,167 @@ class MatchTest {
             previous = next
         }
         return previous
+    }
+
+    @Test
+    fun historyTracksFullAndDissolvedMatchesAcrossRestarts() = withDatabase { config ->
+        lateinit var auth: AuthResponse
+        lateinit var full: RoomView
+        lateinit var dissolved: RoomView
+        serve(config) {
+            auth = account()
+            val socket = open(auth)
+            val first = socket.create()
+            socket.addBots(3)
+            assertTrue(matches(auth).isEmpty())
+            repeat(4) { index ->
+                full = socket.playRound()
+                val match = matches(auth).single()
+                assertEquals(first.roomId, match.roomId)
+                assertEquals(index + 1, match.roundsPlayed)
+                assertEquals(4, match.totalRounds)
+                assertEquals(full.status, match.status)
+                assertEquals(full.seats.map { it!!.player }, match.players)
+                assertEquals((0..3).map { seat -> full.history.sumOf { it.net[seat] } }, match.totals)
+                assertFalse(match.dissolved)
+                assertEquals(MatchDetail(match, full.history), detail(auth, first.roomId))
+                if (index < 3) {
+                    assertNull(match.endedAt)
+                    assertNull(full.match)
+                } else {
+                    assertEquals(match, full.match)
+                    assertTrue(assertNotNull(match.endedAt) >= match.startedAt)
+                }
+            }
+            val second = socket.create(8)
+            socket.addBots(3)
+            val settled = socket.playRound()
+            val between = matches(auth).first()
+            socket.sendMsg(ClientMsg.SetReady(true))
+            assertEquals(RoomStatus.PLAYING, socket.room().status)
+            val playing = detail(auth, second.roomId)
+            assertEquals(between.copy(status = RoomStatus.PLAYING), playing.summary)
+            assertEquals(settled.history, playing.rounds)
+            socket.sendMsg(ClientMsg.VoteDissolve(true))
+            do {
+                dissolved = socket.room()
+            } while (dissolved.status != RoomStatus.FINISHED)
+            val match = assertNotNull(dissolved.match)
+            assertTrue(match.dissolved)
+            assertEquals(1, match.roundsPlayed)
+            assertEquals(8, match.totalRounds)
+            assertEquals(between.startedAt, match.startedAt)
+            assertTrue(assertNotNull(match.endedAt) >= match.startedAt)
+            assertEquals(settled.history.single().net, match.totals)
+            assertEquals(second.roomId, socket.expect<ServerMsg.LeftRoom>().roomId)
+        }
+        serve(config) {
+            assertEquals(listOf(dissolved.match, full.match), matches(auth))
+            for (view in listOf(full, dissolved)) {
+                assertEquals(MatchDetail(view.match!!, view.history), detail(auth, view.roomId))
+            }
+        }
+    }
+
+    @Test
+    fun bothEndpointsRequireBearerAndOnlyShowParticipantsIncludingAdminClosure() = withDatabase { config ->
+        serve(config.copy(botDelayMs = 60_000)) {
+            val host = account()
+            val guest = account()
+            val outsider = account()
+            val owner = open(host)
+            val visitor = open(guest)
+            val id = owner.create().roomId
+            val path = "/api/matches/$id"
+            assertEquals(HttpStatusCode.NotFound, http.get(path) { bearerAuth(host.token) }.status)
+            visitor.sendMsg(ClientMsg.JoinRoom(id, 3))
+            visitor.room()
+            owner.room()
+            owner.addBots(2)
+            owner.sendMsg(ClientMsg.SetReady(true))
+            owner.room()
+            visitor.sendMsg(ClientMsg.SetReady(true))
+            assertEquals(RoomStatus.PLAYING, owner.room().status)
+            val started = matches(host).single()
+            assertEquals(guest.player, started.players[3])
+            assertEquals(started, matches(guest).single())
+            assertEquals(MatchDetail(started, emptyList()), detail(guest, id))
+            assertTrue(matches(outsider).isEmpty())
+            val hidden = http.get(path) { bearerAuth(outsider.token) }
+            assertEquals(HttpStatusCode.NotFound, hidden.status)
+            assertEquals(ErrorCode.ROOM_NOT_FOUND, hidden.body<ApiError>().code)
+            for (url in listOf("/api/matches", path)) {
+                for (value in listOf(null, "Bearer invalid", "Basic ${host.token}", host.token)) {
+                    val response = http.get(url) { if (value != null) header(HttpHeaders.Authorization, value) }
+                    assertEquals(HttpStatusCode.Unauthorized, response.status)
+                    assertEquals(ErrorCode.INVALID_TOKEN, response.body<ApiError>().code)
+                }
+            }
+            Database(config.db).use { RoomStore(it).closeRoom(id) }
+            val closed = assertNotNull(owner.room().match)
+            assertTrue(closed.dissolved)
+            assertEquals(RoomStatus.FINISHED, closed.status)
+            assertEquals(started.startedAt, closed.startedAt)
+            assertNotNull(closed.endedAt)
+            assertEquals(closed, detail(guest, id).summary)
+            assertEquals(closed, matches(host).single())
+        }
+    }
+
+    @Test
+    fun existingDatabaseResumesMatchWithoutLosingSettledRounds() = withDatabase { config ->
+        lateinit var auth: AuthResponse
+        lateinit var before: RoomView
+        serve(config) {
+            auth = account()
+            val socket = open(auth)
+            socket.create()
+            socket.addBots(3)
+            before = socket.playRound()
+        }
+        // 还原为 T3 的数据库结构和快照格式，保留原有账号、座位及逐局结算。
+        Database(config.db).use { db ->
+            db.transaction {
+                update("DROP TABLE match_players")
+                update("DROP TABLE matches")
+                update("UPDATE rooms SET json = json_remove(json, '$.startedAt', '$.endedAt')")
+            }
+        }
+        serve(config) {
+            val restored = detail(auth, before.roomId)
+            assertEquals(before.history, restored.rounds)
+            assertEquals(RoomStatus.BETWEEN_ROUNDS, restored.summary.status)
+            assertEquals(before.history.single().net, restored.summary.totals)
+            val socket = open(auth, before.roomId)
+            assertEquals(before.history, socket.room().history)
+            val next = socket.playRound()
+            val match = matches(auth).single()
+            assertEquals(restored.summary.startedAt, match.startedAt)
+            assertEquals(2, match.roundsPlayed)
+            assertEquals(MatchDetail(match, next.history), detail(auth, before.roomId))
+        }
+    }
+
+    @Test
+    fun onlyLatestFiftyListedButOlderDetailStillAvailable() = withDatabase { config ->
+        serve(config.copy(botDelayMs = 60_000)) {
+            val auth = account()
+            val socket = open(auth)
+            val ids = List(51) {
+                val id = socket.create().roomId
+                socket.addBots(3)
+                socket.sendMsg(ClientMsg.SetReady(true))
+                assertEquals(RoomStatus.PLAYING, socket.room().status)
+                socket.sendMsg(ClientMsg.VoteDissolve(true))
+                assertEquals(id, socket.expect<ServerMsg.LeftRoom>().roomId)
+                id
+            }
+            assertEquals(ids.reversed().take(50), matches(auth).map { it.roomId })
+            val oldest = detail(auth, ids.first())
+            assertTrue(oldest.rounds.isEmpty())
+            assertEquals(0, oldest.summary.roundsPlayed)
+            assertTrue(oldest.summary.dissolved)
+        }
     }
 
     @Test
