@@ -123,6 +123,8 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
             val auth = try {
                 withContext(Dispatchers.IO) { accounts.session(token) }
             } catch (e: RequestError) {
+                // 先说明原因再断开，客户端据此回登录页，而不是无限重连。
+                send(MjJson.encodeToString<ServerMsg>(ServerMsg.Error(e.error)))
                 close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, e.error.message))
                 return@webSocket
             }

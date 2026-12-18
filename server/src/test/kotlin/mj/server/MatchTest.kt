@@ -297,7 +297,7 @@ class MatchTest {
             assertTrue(ack.ok)
             do {
                 before = socket.room()
-            } while (before.round!!.waitingFor != listOf(0))
+            } while (before.round!!.legal.isEmpty())
         }
         serve(config) {
             val socket = open(auth, before.roomId)

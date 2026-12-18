@@ -32,6 +32,7 @@ internal data class Change(
 internal class Room(initial: RoomState, private val factory: RoundFactory, private val store: RoomStore) {
     val mutex = Mutex()
     var botPending = false
+    var botFailures = 0
     var state = initial
         private set
     private var round = initial.snapshot?.let(factory::restore)

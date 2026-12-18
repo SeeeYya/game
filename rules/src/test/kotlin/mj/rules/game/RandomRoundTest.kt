@@ -47,14 +47,17 @@ class RandomRoundTest {
                 table.verify(views)
                 if (round.phase == Phase.FINISHED) break
                 check(++steps < 500) { "未结束 seed=$seed" }
-                val seat = views.first().waitingFor.random(random)
+                // waitingFor 在响应窗口内不点名，实际需要决定的座位以 legal 为准。
+                val deciding = views.filter { it.legal.isNotEmpty() }.map { it.mySeat }
+                val seat = deciding.random(random)
                 val view = views[seat]
                 val action = view.legal.random(random)
                 val id = round.decisionId
-                val remaining = view.waitingFor - seat
+                val remaining = deciding - seat
                 val events = round.play(seat, action)
                 if (remaining.isNotEmpty()) {
-                    check(round.decisionId == id && round.view(seat).waitingFor == remaining)
+                    check(round.decisionId == id && round.view(seat).legal.isEmpty())
+                    check(remaining.all { round.view(it).legal.isNotEmpty() })
                 } else if (round.phase != Phase.FINISHED) {
                     check(round.decisionId == id + 1)
                 }
@@ -134,7 +137,7 @@ class RandomRoundTest {
                 check(view.mySeat == seat && view.myHand == hands[seat].sorted())
                 check(view.myDrawn == drawn.takeIf { seat == public.currentSeat })
                 check(view.waitingFor == public.waitingFor)
-                check(view.legal.isNotEmpty() == (seat in view.waitingFor))
+                if (view.legal.isNotEmpty()) check(seat in view.waitingFor)
                 check(view.legal.distinct().size == view.legal.size)
                 for (other in view.seats) {
                     check(other.handCount == hands[other.seat].size)

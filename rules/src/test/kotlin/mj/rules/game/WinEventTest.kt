@@ -45,6 +45,8 @@ class WinEventTest {
         assertEquals(listOf(Action.Hu, Action.Pass), round.view(2).legal)
         for (seat in 0..3) {
             val view = round.view(seat)
+            assertEquals(listOf(2, 3, 0), view.waitingFor)
+            if (seat != 2) assertTrue(view.legal.isEmpty())
             assertEquals(five, view.robTile)
             assertEquals(1, view.robSeat)
             assertEquals(tile("3p"), view.lastDiscard)
@@ -82,7 +84,7 @@ class WinEventTest {
         val events = round.play(2, Action.Pass)
         assertRobWindowClosed(round)
         val upgraded = Meld(MeldKind.BU_GANG, five, 0)
-        assertEquals(listOf(RoundEvent.Passed(2), RoundEvent.Melded(1, upgraded), RoundEvent.Drew(1)), events)
+        assertEquals(listOf(RoundEvent.Melded(1, upgraded), RoundEvent.Drew(1)), events)
         assertEquals(listOf(upgraded), round.view(1).seats[1].melds)
         assertEquals(eight, round.view(1).myDrawn)
         assertTrue(round.view(2).passedHu)
