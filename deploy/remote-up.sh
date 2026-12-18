@@ -27,4 +27,4 @@ if [[ -s data/mj.db ]]; then
 fi
 
 "${compose[@]}" up -d --no-build --no-deps --pull never --wait --wait-timeout 120 game-server
-curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18300/api/health | grep -qx ok
+[[ "$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18300/api/health)" == ok ]]
