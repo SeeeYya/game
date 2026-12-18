@@ -240,8 +240,23 @@ class GameClientTest {
     ) { server, client ->
         await("room after retries", Duration.ofMillis(100)) { client.state.value.room == room }
         assertNotNull(client.state.value.player)
+        assertTrue(client.state.value.diagnostics.reconnects.isEmpty())
         assertEquals(List(3) { "/ws?token=test-token" } + "/api/session" + "/ws?token=test-token",
             List(5) { server.takeRequest().path })
+    }
+
+    @Test fun logoutDuringReconnectPreservesSamplesAndEndsTiming() = signIn(
+        connection(), MockResponse().setResponseCode(503),
+    ) { _, client ->
+        await("room and pong") { client.state.value.room == room && client.state.value.latency != null }
+        val samples = client.state.value.diagnostics.samples
+        client.play(1, Fixtures.actions.decisionId, Action.Hu)
+        await("disconnect") { client.state.value.connection == Connection.RECONNECTING }
+        client.logout()
+        val stats = client.state.value.diagnostics
+        assertEquals(samples, stats.samples)
+        assertNull(stats.disconnectedAt)
+        assertEquals("已中止", stats.reconnectLabel(0))
     }
 
     @Test fun redeemRejoinResendAndRestore() {
@@ -259,6 +274,7 @@ class GameClientTest {
                 val client = ViewModelProvider(activity.get())[GameClient::class.java]
                 client.login(address, request)
                 await("Welcome, room and pong") { client.state.value.room == room && client.state.value.latency != null }
+                assertEquals(client.state.value.latency, client.state.value.diagnostics.samples.single())
                 val redeem = server.takeRequest()
                 assertEquals("/api/redeem", redeem.path)
                 assertEquals(request, MjJson.decodeFromString<RedeemRequest>(redeem.body.readUtf8()))
@@ -268,6 +284,7 @@ class GameClientTest {
                 assertEquals(plays.first(), plays.last())
                 assertEquals(4, UUID.fromString(plays.first().actionId).version())
                 assertEquals(2, plays.size)
+                assertNotNull(client.state.value.diagnostics.reconnects.single())
             }
             Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
                 val client = ViewModelProvider(activity.get())[GameClient::class.java]

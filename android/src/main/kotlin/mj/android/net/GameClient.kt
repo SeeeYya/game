@@ -3,6 +3,8 @@ package mj.android.net
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
@@ -59,12 +61,33 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = networkChanges.update { it + 1 }
-        override fun onLost(network: Network) = networkChanges.update { it + 1 }
+
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            updateNetwork(caps)
+        }
+
+        override fun onLost(network: Network) {
+            updateNetwork(null)
+            networkChanges.update { it + 1 }
+        }
     }
 
     init {
+        updateNetwork(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
         connectivity.registerDefaultNetworkCallback(callback)
         restore()
+    }
+
+    private fun updateNetwork(caps: NetworkCapabilities?) {
+        val type = when {
+            caps == null -> "未连接"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "移动网络"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "以太网"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+            else -> "其他"
+        }
+        mutable.update { it.copy(diagnostics = it.diagnostics.copy(network = type)) }
     }
 
     fun restore() {
@@ -88,12 +111,19 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         historyRequest?.cancel()
         outgoing = null
         prefs.save(server, null)
-        mutable.value = ClientState(server)
+        resetSession(server, Connection.OFFLINE)
+    }
+
+    // 诊断覆盖本次启动，退出登录只中止当前重连计时，保留采样与历史。
+    private fun resetSession(server: String, connection: Connection) {
+        mutable.update {
+            ClientState(server, connection, diagnostics = it.diagnostics.copy(disconnectedAt = null))
+        }
     }
 
     private fun authenticate(server: String, request: RedeemRequest?, token: String?) {
         session?.cancel()
-        mutable.value = ClientState(server, Connection.AUTHENTICATING)
+        resetSession(server, Connection.AUTHENTICATING)
         session = viewModelScope.launch {
             val auth = try {
                 val response = if (request == null) {
@@ -111,21 +141,25 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                 if (!response.status.isSuccess()) {
                     val error = MjJson.decodeFromString<ApiError>(body)
                     if (error.code == ErrorCode.INVALID_TOKEN) prefs.save(server, null)
-                    mutable.value = ClientState(server, notice = error.display(), canRestore = prefs.auth != null)
+                    mutable.update {
+                        it.copy(connection = Connection.OFFLINE, notice = error.display(), canRestore = prefs.auth != null)
+                    }
                     return@launch
                 }
                 MjJson.decodeFromString<AuthResponse>(body)
             } catch (e: Exception) {
                 ensureActive()
-                mutable.value = ClientState(server, notice = "登录失败，请检查地址和网络", canRestore = prefs.auth != null)
+                mutable.update {
+                    it.copy(connection = Connection.OFFLINE, notice = "登录失败，请检查地址和网络", canRestore = prefs.auth != null)
+                }
                 return@launch
             }
             ensureActive()
             prefs.save(server, auth)
-            mutable.value = ClientState(server, Connection.CONNECTING, auth.player)
+            mutable.update { it.copy(connection = Connection.CONNECTING, player = auth.player) }
             networkChanges.collectLatest {
                 if (state.value.connection == Connection.ONLINE) {
-                    mutable.update { it.copy(connection = Connection.RECONNECTING, latency = null) }
+                    mutable.update { it.reconnecting(SystemClock.elapsedRealtime()) }
                 }
                 reconnect(server, auth.token)
             }
@@ -203,7 +237,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             } finally {
                 outgoing = null
                 if (currentCoroutineContext().isActive) {
-                    mutable.update { it.copy(connection = Connection.RECONNECTING, latency = null) }
+                    mutable.update { it.reconnecting(SystemClock.elapsedRealtime()) }
                 }
             }
             failures = if (welcomed) 0 else failures + 1
@@ -232,7 +266,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
 
     private fun receive(message: ServerMsg) {
         if (message is ServerMsg.Error && message.error.code == ErrorCode.INVALID_TOKEN) expire()
-        else mutable.update { it.reduce(message, System.currentTimeMillis()) }
+        else mutable.update { it.reduce(message, SystemClock.elapsedRealtime()) }
     }
 
     private suspend fun WebSocketSession.receiveMessage(): ServerMsg {
@@ -246,7 +280,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private suspend fun exchange(socket: WebSocketSession, first: ServerMsg.Welcome) = coroutineScope {
         val queue = Channel<ClientMsg>(Channel.BUFFERED)
         outgoing = queue
-        mutable.update { it.reduce(first, System.currentTimeMillis()) }
+        mutable.update { it.reduce(first, SystemClock.elapsedRealtime()) }
         state.value.pending?.let { queue.send(it.message) }
         launch {
             for (message in queue) {
@@ -255,7 +289,8 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         }
         launch {
             while (isActive) {
-                queue.send(ClientMsg.Ping(System.currentTimeMillis()))
+                // 服务端原样回显 clientTime，使用单调时钟避免设备对时影响往返延迟。
+                queue.send(ClientMsg.Ping(SystemClock.elapsedRealtime()))
                 delay(15_000)
             }
         }

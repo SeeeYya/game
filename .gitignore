@@ -9,4 +9,5 @@ data/
 *.db-journal
 *.keystore
 *.jks
+/keystore.properties
 deploy/.env

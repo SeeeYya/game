@@ -70,7 +70,7 @@ private fun Home(
 ) {
     val room = state.room
     val archive = state.history
-    var settings by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf<SettingsPage?>(null) }
     var roundHistory by remember(state.roomId, room?.status) { mutableStateOf(false) }
     var vote by remember(state.roomId, room?.dissolve) { mutableStateOf(room?.dissolve != null) }
     val finished = room?.status == RoomStatus.FINISHED
@@ -122,7 +122,7 @@ private fun Home(
             }
             Spacer(Modifier.width(12.dp))
             ConnectionLabel(state)
-            Link("设置") { settings = true }
+            Link("设置") { settings = SettingsPage.GENERAL }
         }
         when {
             archive != null -> HistoryPage(archive, requireNotNull(state.player).id, showHistory)
@@ -134,7 +134,7 @@ private fun Home(
                 state.pending == null && state.connection == Connection.ONLINE, play)
         }
     }
-    if (settings) Settings(state.server, logout) { settings = false }
+    settings?.let { Settings(state, it, logout, onPage = { page -> settings = page }) }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
 }
 
@@ -145,25 +145,6 @@ fun ConnectionLabel(state: ClientState) {
         Box(Modifier.size(7.dp).background(if (online) Mint else Gold, CircleShape))
         val latency = if (online && state.latency != null) "  ${state.latency} ms" else ""
         Label(state.connection.label + latency, 12, Mist)
-    }
-}
-
-@Composable
-private fun Settings(server: String, logout: (String) -> Unit, close: () -> Unit) {
-    var address by remember { mutableStateOf(server) }
-    Dialog(close) {
-        Column(Modifier.background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Label("设置", 20, Ink, true)
-            Field("服务器地址", address, { address = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Link("取消", Ink, close)
-                Pill(if (server == address) "退出登录" else "保存地址并退出", fill = Jade, ink = Paper) {
-                    close()
-                    logout(address)
-                }
-            }
-        }
     }
 }
 
