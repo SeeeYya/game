@@ -1,0 +1,161 @@
+package mj.rules.game
+
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import mj.rules.api.Action
+import mj.rules.api.HandEvaluator
+import mj.rules.api.MeldKind
+import mj.rules.api.Phase
+import mj.rules.api.RoundEvent
+import mj.rules.api.RoundSetup
+import mj.rules.api.RoundView
+import mj.rules.api.SEATS
+import mj.rules.api.Tile
+import mj.rules.api.Tiles
+import mj.rules.scoring.LinshuiScoring
+
+class RandomRoundTest {
+    @Test
+    fun thousandSeedsWithTestEvaluator() {
+        // 字牌作胡张，增加随机选择放过、多人胡、提前结束的覆盖率。
+        simulate(TestEvaluator { input ->
+            if (input.winTile.isHonor && Tile.ALL.none { it.suit == input.missingSuit && input.concealed[it.id] > 0 }) {
+                2 + input.events.size
+            } else {
+                null
+            }
+        })
+    }
+
+    @Test
+    fun thousandSeedsWithLinshuiScoring() = simulate(LinshuiScoring)
+
+    private fun simulate(evaluator: HandEvaluator) {
+        val factory = LinshuiRounds(evaluator)
+        repeat(1000) { seed ->
+            val random = Random(seed)
+            val dealer = seed % SEATS
+            val wall = factory.shuffledWall(seed.toLong())
+            assertEquals(wall, factory.shuffledWall(seed.toLong()))
+            val round = factory.start(RoundSetup(1, dealer, wall))
+            val table = Table(dealer, wall)
+            var steps = 0
+            while (true) {
+                val views = List(SEATS) { round.view(it) }
+                table.verify(views)
+                if (round.phase == Phase.FINISHED) break
+                check(++steps < 500) { "未结束 seed=$seed" }
+                val seat = views.first().waitingFor.random(random)
+                val view = views[seat]
+                val action = view.legal.random(random)
+                val id = round.decisionId
+                val remaining = view.waitingFor - seat
+                val events = round.play(seat, action)
+                if (remaining.isNotEmpty()) {
+                    check(round.decisionId == id && round.view(seat).waitingFor == remaining)
+                } else if (round.phase != Phase.FINISHED) {
+                    check(round.decisionId == id + 1)
+                }
+                table.update(events)
+            }
+            val result = assertNotNull(round.result)
+            assertEquals(0, result.net.sum(), "seed=$seed")
+            val net = MutableList(SEATS) { 0 }
+            for (payment in result.payments) {
+                check(payment.amount > 0 && payment.from != payment.to)
+                net[payment.from] -= payment.amount
+                net[payment.to] += payment.amount
+            }
+            assertEquals(net, result.net)
+            check(result.wins.size == 3 || round.view(0).wallRemaining == 0)
+        }
+    }
+
+    // 只用初始牌序和公开事件另记手牌，与四个裁剪视图逐步互验。
+    private class Table(dealer: Int, private val wall: List<Tile>) {
+        private val hands = List(SEATS) { seat ->
+            val start = (seat - dealer + SEATS) % SEATS * 13
+            wall.subList(start, start + 13).toMutableList()
+        }
+        private var cursor = 53
+        private var discardPending = false
+        private var drawn: Tile? = wall[52]
+
+        init {
+            hands[dealer] += wall[52]
+        }
+
+        fun update(events: List<RoundEvent>) {
+            for (event in events) {
+                when (event) {
+                    is RoundEvent.Drew -> {
+                        val tile = wall[cursor++]
+                        hands[event.seat] += tile
+                        drawn = tile
+                        discardPending = false
+                    }
+                    is RoundEvent.Discarded -> {
+                        check(hands[event.seat].remove(event.tile))
+                        drawn = null
+                        discardPending = true
+                    }
+                    is RoundEvent.Melded -> {
+                        val count = when (event.meld.kind) {
+                            MeldKind.PENG -> 2
+                            MeldKind.MING_GANG -> 3
+                            MeldKind.AN_GANG -> 4
+                            MeldKind.BU_GANG -> 1
+                        }
+                        repeat(count) { check(hands[event.seat].remove(event.meld.tile)) }
+                        discardPending = false
+                    }
+                    is RoundEvent.Won -> {
+                        val first = event.wins.first()
+                        val from = first.fromSeat
+                        if (from != null && !discardPending) {
+                            check(hands[from].remove(first.tile))
+                            drawn = null
+                        }
+                        discardPending = false
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        fun verify(views: List<RoundView>) {
+            val public = views.first()
+            check(public.wallRemaining == wall.size - cursor)
+            val counts = Tiles.counts(wall.subList(cursor, wall.size))
+            val claimed = mutableSetOf<Int>()
+            for ((seat, view) in views.withIndex()) {
+                check(view.mySeat == seat && view.myHand == hands[seat].sorted())
+                check(view.myDrawn == drawn.takeIf { seat == public.currentSeat })
+                check(view.waitingFor == public.waitingFor)
+                check(view.legal.isNotEmpty() == (seat in view.waitingFor))
+                check(view.legal.distinct().size == view.legal.size)
+                for (other in view.seats) {
+                    check(other.handCount == hands[other.seat].size)
+                    if (view.phase == Phase.DING_QUE && other.seat != seat) check(other.missingSuit == null)
+                }
+                val own = view.seats[seat]
+                val discards = view.legal.filterIsInstance<Action.Discard>()
+                if (discards.isNotEmpty() && view.myHand.any { it.suit == own.missingSuit }) {
+                    check(discards.all { it.tile.suit == own.missingSuit })
+                }
+                view.myHand.forEach { counts[it.id]++ }
+                own.discards.forEach { counts[it.id]++ }
+                own.melds.forEach {
+                    check(it.tile.suit != own.missingSuit)
+                    counts[it.tile.id] += if (it.kind.isGang) 4 else 3
+                }
+                val win = own.won
+                // 自摸仍在手中，点炮、抢杠从来源移除，多响只计一张。
+                if (win?.fromSeat != null && claimed.add(win.order)) counts[win.tile.id]++
+            }
+            check(counts.all { it == Tile.COPIES }) { counts.contentToString() }
+        }
+    }
+}
