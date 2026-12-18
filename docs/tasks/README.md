@@ -10,6 +10,7 @@
 | [T6](T6-history-server.md) | 战绩接口、抢杠视图 | `server/`、`rules/.../game/` | `task/t6-history-server` |
 | [T7](T7-history-android.md) | 战绩界面、牌组显示、抢杠提示 | `android/` | `task/t7-history-android` |
 | [T8](T8-review-fixes.md) | 代码审查修复 | T8a：`server/`、`rules/.../game/`；T8b：`android/` | `task/t8a-fixes-server`、`task/t8b-fixes-android` |
+| [T9](T9-m5-prep.md) | M5 准备：生产部署脚本、内存压测；正式包、网络诊断 | T9a：`deploy/`、`tools/`、`server/`；T9b：`android/` | `task/t9a-deploy-prod`、`task/t9b-android-release` |
 
 ## 约定
 
