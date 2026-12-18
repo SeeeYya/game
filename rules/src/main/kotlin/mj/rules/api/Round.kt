@@ -127,6 +127,10 @@ data class RoundView(
     val passedHu: Boolean,
     val payments: List<Payment>,
     val result: RoundResult?,
+    /** 抢杠响应窗口中正在补杠的牌，其余时候为 null。此时 lastDiscard 不表示这张牌。 */
+    val robTile: Tile? = null,
+    /** 正在补杠（可被抢）的座位。 */
+    val robSeat: Int? = null,
 )
 
 sealed interface ApplyResult {

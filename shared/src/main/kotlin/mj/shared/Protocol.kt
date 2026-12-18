@@ -16,6 +16,9 @@ import mj.rules.api.RoundView
  *   POST /api/redeem   RedeemRequest      -> AuthResponse     兑换邀请码，首次进入
  *   POST /api/session  SessionRequest     -> AuthResponse     用保存的凭据恢复登录
  *   POST /api/admin/invites  CreateInvitesRequest -> InvitesResponse   需请求头 X-Admin-Token
+ *   GET  /api/matches                  -> List<MatchSummary>  本人参与过的牌局，新的在前，最多 50 场
+ *   GET  /api/matches/{roomId}         -> MatchDetail         仅参与者可查
+ *   以上两个接口需请求头 Authorization: Bearer <token>。
  *   失败时返回 4xx 和 ApiError。
  *
  * WebSocket：/ws?token=<token>，文本帧，每帧一条 ClientMsg / ServerMsg 的 JSON（使用 [MjJson]）。
@@ -131,7 +134,29 @@ data class RoomView(
     /** 本场已结束各局的结算，按局序。 */
     val history: List<RoundResult>,
     val dissolve: DissolveVote?,
+    /** 整场结束（FINISHED）时的参赛者与总分，座位已释放后仍可据此展示排名。 */
+    val match: MatchSummary? = null,
 )
+
+/** 一场牌（一个房间从开局到打满或解散）的摘要。 */
+@Serializable
+data class MatchSummary(
+    val roomId: String,
+    val startedAt: Long,
+    /** 未结束为 null。 */
+    val endedAt: Long?,
+    val status: RoomStatus,
+    val dissolved: Boolean,
+    val totalRounds: Int,
+    val roundsPlayed: Int,
+    /** 长度 4，按座位。 */
+    val players: List<PlayerInfo>,
+    /** 长度 4，按座位，累计积分。 */
+    val totals: List<Int>,
+)
+
+@Serializable
+data class MatchDetail(val summary: MatchSummary, val rounds: List<RoundResult>)
 
 @Serializable
 sealed interface ClientMsg {

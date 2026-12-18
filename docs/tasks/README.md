@@ -7,6 +7,8 @@
 | [T3](T3-server.md) | Ktor 服务端、房间、持久化、机器人 | `server/` | `task/t3-server` |
 | [T4](T4-android.md) | 安卓客户端 | `android/` | `task/t4-android` |
 | [T5](T5-deploy.md) | 镜像、Compose、运维脚本、部署文档 | `deploy/`、`tools/`、`docs/deploy.md` | `task/t5-deploy` |
+| [T6](T6-history-server.md) | 战绩接口、抢杠视图 | `server/`、`rules/.../game/` | `task/t6-history-server` |
+| [T7](T7-history-android.md) | 战绩界面、牌组显示、抢杠提示 | `android/` | `task/t7-history-android` |
 
 ## 约定
 
