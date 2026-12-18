@@ -9,6 +9,7 @@
 | [T5](T5-deploy.md) | 镜像、Compose、运维脚本、部署文档 | `deploy/`、`tools/`、`docs/deploy.md` | `task/t5-deploy` |
 | [T6](T6-history-server.md) | 战绩接口、抢杠视图 | `server/`、`rules/.../game/` | `task/t6-history-server` |
 | [T7](T7-history-android.md) | 战绩界面、牌组显示、抢杠提示 | `android/` | `task/t7-history-android` |
+| [T8](T8-review-fixes.md) | 代码审查修复 | T8a：`server/`、`rules/.../game/`；T8b：`android/` | `task/t8a-fixes-server`、`task/t8b-fixes-android` |
 
 ## 约定
 

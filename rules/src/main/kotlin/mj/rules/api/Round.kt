@@ -54,6 +54,7 @@ sealed interface RoundEvent {
     @Serializable @SerialName("discarded") data class Discarded(val seat: Int, val tile: Tile) : RoundEvent
     @Serializable @SerialName("melded") data class Melded(val seat: Int, val meld: Meld) : RoundEvent
     @Serializable @SerialName("won") data class Won(val wins: List<WinRecord>) : RoundEvent
+    /** 已停用：广播会暴露该座位曾有碰杠胡选项。保留声明以兼容旧快照与旧客户端，状态机不再产生此事件。 */
     @Serializable @SerialName("passed") data class Passed(val seat: Int) : RoundEvent
     @Serializable @SerialName("ended") data class Ended(val result: RoundResult) : RoundEvent
 }
@@ -121,7 +122,11 @@ data class RoundView(
     val lastDiscardSeat: Int?,
     /** 本人当前可执行的操作，为空表示等待他人。 */
     val legal: List<Action>,
-    /** 正在等待作出决定的座位。 */
+    /**
+     * 正在等待作出决定的座位。定缺阶段为尚未选定的座位，本人回合为当前座位。
+     * 弃牌或抢杠响应窗口内不暴露谁有碰杠胡选项：对所有视图都列出除出牌（补杠）者外仍在局的全部座位，
+     * 本人是否需要决定以 [legal] 为准。
+     */
     val waitingFor: List<Int>,
     /** 本人处于过手胡（放弃胡牌后到下一次摸牌前）。 */
     val passedHu: Boolean,
