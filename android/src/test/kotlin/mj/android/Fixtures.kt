@@ -1,0 +1,63 @@
+package mj.android
+
+import mj.android.net.ClientState
+import mj.android.net.Connection
+import mj.rules.api.*
+import mj.shared.*
+
+internal object Fixtures {
+    val players = listOf("小川", "竹林听雨", "老周", "南风").mapIndexed { i, name ->
+        PlayerInfo("player$i", name, listOf(0, 6, 2, 1)[i])
+    }
+    val lobby = LobbyView(12, listOf(
+        RoomSummary("638521", RoomStatus.WAITING, listOf(players[1], null, players[2], null), 0, 8),
+        RoomSummary("109846", RoomStatus.PLAYING, players, 3, 4),
+        RoomSummary("276015", RoomStatus.WAITING, listOf(null, players[3], null, null), 0, 16),
+    ))
+    val state = ClientState("https://mj.example.com", Connection.ONLINE, players[0], 28, lobby)
+    val room = RoomView("638521", 17, RoomStatus.WAITING, 8, 0,
+        players.mapIndexed { i, p -> RoomSeat(p, i != 0, true, 0) }, 0, null, emptyList(), null)
+    val waiting = room.copy(seats = room.seats.take(3) + null)
+
+    private fun tile(code: String) = Tiles.parse(code).single()
+    val win = WinRecord(1, tile("9w"), 2, HandScore("清七对",
+        listOf(ScoreItem("七对", 9, "七组对子"), ScoreItem("清一色", 5, "全万"),
+            ScoreItem("多缺一门", 1)), 15), 1)
+    val result = RoundResult(1, listOf(win),
+        listOf(ChaJiaoRecord(0, 8, tile("3p"), HandScore("清一色", listOf(ScoreItem("清一色", 8)), 8)),
+            ChaJiaoRecord(2, 0, null, null), ChaJiaoRecord(3, 0, null, null)),
+        listOf(Payment(2, 1, 15, "点炮"), Payment(2, 0, 8, "查叫补差"), Payment(3, 0, 8, "查叫补差")),
+        listOf(16, 15, -23, -8), 1)
+    val settlement = room.copy(
+        roundNo = 2, status = RoomStatus.BETWEEN_ROUNDS,
+        seats = room.seats.mapIndexed { i, s -> s?.copy(total = result.net[i] * 2, ready = false) },
+        history = listOf(result, result.copy(roundNo = 2)),
+    )
+
+    val dingQue = RoundView(1, 0, 0, Phase.DING_QUE, 1, 67, 0,
+        Tiles.parse("12347w 236s 459p 123z"), null,
+        players.indices.map { SeatView(it, if (it == 0) 14 else 13, emptyList(), emptyList(), null, it == 1, null) },
+        null, null, Suit.NUMBERED.map { Action.DingQue(it) }, listOf(0, 2, 3), false, emptyList(), null)
+
+    val actions = dingQue.copy(
+        phase = Phase.PLAYING, decisionId = 24, wallRemaining = 38, currentSeat = 0,
+        myHand = Tiles.parse("11123w 456s 22z"),
+        seats = listOf(
+            SeatView(0, 10, listOf(Meld(MeldKind.PENG, tile("3z"), 1)),
+                Tiles.parse("134578p 9w"), Suit.TONG, true, null),
+            SeatView(1, 10, listOf(Meld(MeldKind.AN_GANG, tile("3p"))),
+                Tiles.parse("1569s 28w 2z"), Suit.TIAO, true, null),
+            SeatView(2, 10, listOf(Meld(MeldKind.MING_GANG, tile("4p"), 0)),
+                Tiles.parse("24578w 1s"), Suit.WAN, true, null),
+            SeatView(3, 10, listOf(Meld(MeldKind.BU_GANG, tile("7s"), 0)),
+                Tiles.parse("598p 2s 91w"), Suit.TONG, true, null),
+        ),
+        lastDiscard = tile("1w"), lastDiscardSeat = 3,
+        legal = listOf(Action.Pass, Action.Peng, Action.Gang(tile("1w")), Action.Hu),
+        waitingFor = listOf(0),
+    )
+    val drawn = actions.copy(myHand = Tiles.parse("123w 456s 68p 123z"), myDrawn = tile("6p"),
+        legal = Tiles.parse("68p").map { Action.Discard(it) }, lastDiscard = null, lastDiscardSeat = null)
+    val other = actions.copy(currentSeat = 1, legal = emptyList(), waitingFor = listOf(1))
+    fun playing(round: RoundView) = room.copy(roundNo = 1, status = RoomStatus.PLAYING, round = round)
+}
