@@ -3,6 +3,7 @@ package mj.android
 import kotlin.test.*
 import mj.android.net.*
 import mj.android.ui.Position
+import mj.android.ui.faces
 import mj.android.ui.handWithDrawnLast
 import mj.android.ui.position
 import mj.rules.api.*
@@ -69,6 +70,47 @@ class ClientTest {
             .reduce(welcome.copy(roomId = null), 106)
         assertEquals(Fixtures.players, standings.room?.seats?.map { it?.player })
         assertEquals(listOf(32, 30, -46, -16), standings.room?.seats?.map { it?.total })
+    }
+
+    @Test fun serverSummaryWinsOverCachedSeatsWhenMatchFinishes() {
+        val summary = Fixtures.completed.copy(players = Fixtures.players.reversed())
+        val finished = Fixtures.settlement.copy(
+            status = RoomStatus.FINISHED, version = room.version + 1, mySeat = null,
+            seats = List(4) { null }, match = summary,
+        )
+        val frame = MjJson.encodeToString(ServerMsg.serializer(), ServerMsg.RoomUpdate(finished))
+        val current = assertNotNull(joined.reduce(decodeFrame(frame), 120).room)
+        assertEquals(summary, current.match)
+        assertEquals("南风", current.name(0))
+        assertTrue(current.seats.all { it == null })
+    }
+
+    @Test fun roomRecoveryExitsLobbyHistory() {
+        val browsing = Fixtures.state.copy(history = MatchHistory(Fixtures.matches))
+        assertNull(browsing.reduce(welcome, 100).history)
+        assertNull(browsing.reduce(ServerMsg.RoomUpdate(room), 100).history)
+        assertEquals(browsing.history, browsing.reduce(welcome.copy(roomId = null), 100).history)
+    }
+
+    @Test fun exposedAndConcealedGroupsShowAllTheirTiles() {
+        val melds = Fixtures.melds.seats.first().melds
+        assertEquals(Tiles.parse("333z"), melds[0].faces(null))
+        assertEquals(Tiles.parse("6666w"), melds[1].faces(null))
+        assertEquals(Tiles.parse("3333s"), melds[2].faces(null))
+        assertEquals(listOf(null) + Tiles.parse("44s") + null, melds[3].faces(null))
+    }
+
+    @Test fun pendingKongShowsFourthTileOnlyOnceAndKeepsActualDiscard() {
+        val view = Fixtures.robbing
+        val update = ServerMsg.RoomUpdate(Fixtures.playing(view))
+        val frame = MjJson.encodeToString(ServerMsg.serializer(), update)
+        assertEquals(update, decodeFrame(frame))
+        assertNotEquals(view.robTile, view.lastDiscard)
+        val meld = view.seats[3].melds.single()
+        assertEquals(Tiles.parse("3333w"), meld.faces(view.robTile))
+        val mine = view.copy(mySeat = 3, myHand = Tiles.parse("345678w 123s 11z"), myDrawn = view.robTile)
+        assertEquals(Tiles.parse("45678w 123s 11z"), mine.handWithDrawnLast())
+        assertEquals(view.myHand, view.handWithDrawnLast())
     }
 
     @Test fun immediateRetryThenExponentialBackoffWithCap() {

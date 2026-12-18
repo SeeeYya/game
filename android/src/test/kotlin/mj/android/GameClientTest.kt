@@ -28,12 +28,12 @@ class GameClientTest {
     private val auth = AuthResponse(Fixtures.players.first(), "test-token")
     private val plays = CopyOnWriteArrayList<ClientMsg.Play>()
 
-    private fun connection() = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+    private fun connection(initialRoom: RoomView? = room) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             fun send(msg: ServerMsg) = webSocket.send(MjJson.encodeToString(ServerMsg.serializer(), msg))
-            send(ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, room.roomId))
+            send(ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, initialRoom?.roomId))
             send(ServerMsg.Lobby(Fixtures.lobby))
-            send(ServerMsg.RoomUpdate(room))
+            initialRoom?.let { send(ServerMsg.RoomUpdate(it)) }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -61,6 +61,85 @@ class GameClientTest {
             check(System.nanoTime() < deadline) { "Timed out waiting for $description" }
             Thread.sleep(10)
         }
+    }
+
+    private fun withLobby(test: (MockWebServer, GameClient) -> Unit) {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(MjJson.encodeToString(AuthResponse.serializer(), auth)))
+            server.enqueue(connection(initialRoom = null))
+            server.start()
+            Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+                val client = ViewModelProvider(activity.get())[GameClient::class.java]
+                client.login(server.url("/").toString(), RedeemRequest("ABCDEFGH", "小川", 0))
+                await("lobby") { client.state.value.lobby == Fixtures.lobby }
+                assertEquals("/api/redeem", server.takeRequest().path)
+                assertEquals("/ws?token=test-token", server.takeRequest().path)
+                test(server, client)
+            }
+        }
+    }
+
+    private fun MockWebServer.assertGet(path: String) {
+        val request = assertNotNull(takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("GET", request.method)
+        assertEquals(path, request.path)
+        assertEquals("Bearer ${auth.token}", request.getHeader("Authorization"))
+    }
+
+    @Test fun loadsMatchesAndDetailsAndReturnsToTheSameList() = withLobby { server, client ->
+        server.enqueue(MockResponse().setBody(MjJson.encodeToString(Fixtures.matches)))
+        server.enqueue(MockResponse().setBody(MjJson.encodeToString(Fixtures.detail)))
+        client.showHistory(null)
+        await("match list") { client.state.value.history?.matches != null }
+        server.assertGet("/api/matches")
+        assertEquals(Fixtures.matches, client.state.value.history?.matches)
+
+        client.showHistory(Fixtures.completed.roomId)
+        await("match detail") { client.state.value.history?.detail != null }
+        server.assertGet("/api/matches/638521")
+        assertEquals(Fixtures.detail, client.state.value.history?.detail)
+        assertNull(client.state.value.roomId)
+
+        client.backFromHistory()
+        assertNull(client.state.value.history?.roomId)
+        assertNull(client.state.value.history?.detail)
+        assertEquals(Fixtures.matches, client.state.value.history?.matches)
+        client.backFromHistory()
+        assertNull(client.state.value.history)
+    }
+
+    @Test fun retriesFailedHistoryRequestAndHandlesInvalidToken() = withLobby { server, client ->
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setBody("[]"))
+        server.enqueue(MockResponse().setResponseCode(401)
+            .setBody(MjJson.encodeToString(ApiError(ErrorCode.INVALID_TOKEN, "expired"))))
+        client.showHistory(null)
+        await("error") { client.state.value.history?.error != null }
+        client.showHistory(null)
+        await("empty list") { client.state.value.history?.matches == emptyList<MatchSummary>() }
+        assertNull(client.state.value.history?.error)
+        client.backFromHistory()
+        client.showHistory(null)
+        await("sign-out") { client.state.value.player == null }
+        assertNull(client.state.value.history)
+        assertContains(client.state.value.notice!!, "失效")
+    }
+
+    @Test fun missingMatchAndCancelledDetailKeepTheList() = withLobby { server, client ->
+        server.enqueue(MockResponse().setBody(MjJson.encodeToString(Fixtures.matches)))
+        server.enqueue(MockResponse().setResponseCode(404)
+            .setBody(MjJson.encodeToString(ApiError(ErrorCode.ROOM_NOT_FOUND, "找不到该场战绩"))))
+        server.enqueue(MockResponse().setBody(MjJson.encodeToString(Fixtures.detail)))
+        client.showHistory(null)
+        await("match list") { client.state.value.history?.matches != null }
+        client.showHistory(Fixtures.completed.roomId)
+        await("not found") { client.state.value.history?.error != null }
+        assertEquals("找不到该场战绩", client.state.value.history?.error)
+        client.showHistory(Fixtures.completed.roomId)
+        client.backFromHistory()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(client.state.value.history?.roomId)
+        assertEquals(Fixtures.matches, client.state.value.history?.matches)
     }
 
     @Test fun redeemRejoinResendAndRestore() {

@@ -11,6 +11,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -51,6 +53,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private val mutable = MutableStateFlow(ClientState(prefs.server))
     val state = mutable.asStateFlow()
     private var session: Job? = null
+    private var historyRequest: Job? = null
     private var outgoing: Channel<ClientMsg>? = null
     private val networkChanges = MutableStateFlow(0L)
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
@@ -82,6 +85,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     fun logout(address: String = state.value.server) {
         val server = serverAddress(address) ?: return invalidAddress()
         session?.cancel()
+        historyRequest?.cancel()
         outgoing = null
         prefs.save(server, null)
         mutable.value = ClientState(server)
@@ -125,6 +129,54 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                 }
                 reconnect(socketAddress(server, auth.token))
             }
+        }
+    }
+
+    fun showHistory(roomId: String?) {
+        val token = prefs.auth?.token ?: return
+        val current = state.value
+        if (current.roomId != null || current.player == null) return
+        historyRequest?.cancel()
+        val loading = if (roomId == null) {
+            MatchHistory()
+        } else {
+            MatchHistory(matches = current.history?.matches, roomId = roomId)
+        }
+        mutable.update { it.copy(history = loading) }
+        historyRequest = viewModelScope.launch {
+            val result = try {
+                val path = roomId?.let { "/${it.encodeURLPathPart()}" }.orEmpty()
+                val response = http.get("${current.server}/api/matches$path") { bearerAuth(token) }
+                val body = response.bodyAsText()
+                ensureActive()
+                // 重连可能已把玩家带回牌桌，此时忽略迟到的响应。
+                if (state.value.history != loading) return@launch
+                if (!response.status.isSuccess()) {
+                    val error = MjJson.decodeFromString<ApiError>(body)
+                    if (error.code == ErrorCode.INVALID_TOKEN) {
+                        logout()
+                        mutable.update { it.copy(notice = error.display()) }
+                        return@launch
+                    }
+                    loading.copy(error = error.display())
+                } else if (roomId == null) {
+                    loading.copy(matches = MjJson.decodeFromString<List<MatchSummary>>(body))
+                } else {
+                    loading.copy(detail = MjJson.decodeFromString<MatchDetail>(body))
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                loading.copy(error = "战绩加载失败，请检查网络后重试")
+            }
+            mutable.update { if (it.history == loading) it.copy(history = result) else it }
+        }
+    }
+
+    fun backFromHistory() {
+        historyRequest?.cancel()
+        mutable.update { state ->
+            val history = state.history
+            state.copy(history = if (history?.roomId != null) MatchHistory(history.matches) else null)
         }
     }
 

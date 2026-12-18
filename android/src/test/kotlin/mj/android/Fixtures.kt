@@ -1,5 +1,7 @@
 package mj.android
 
+import java.time.LocalDateTime
+import java.time.ZoneId
 import mj.android.net.ClientState
 import mj.android.net.Connection
 import mj.rules.api.*
@@ -34,6 +36,22 @@ internal object Fixtures {
         history = listOf(result, result.copy(roundNo = 2)),
     )
 
+    private val startTime = LocalDateTime.of(2026, 12, 16, 20, 15)
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val completed = MatchSummary(
+        room.roomId, startTime, startTime + 3_600_000, RoomStatus.FINISHED, false,
+        4, 4, players, result.net.map { it * 4 },
+    )
+    val detail = MatchDetail(completed, (1..4).map { result.copy(roundNo = it) })
+    val matches = listOf(
+        completed,
+        completed.copy(roomId = "823476", startedAt = startTime - 88_200_000, endedAt = startTime - 86_400_000,
+            dissolved = true, totalRounds = 8, roundsPlayed = 2,
+            players = players.reversed(), totals = listOf(18, -9, 3, -12)),
+        completed.copy(roomId = "160285", startedAt = startTime - 171_000_000, endedAt = startTime - 168_000_000,
+            totalRounds = 8, roundsPlayed = 8, totals = listOf(-23, 0, 55, -32)),
+    )
+
     val dingQue = RoundView(1, 0, 0, Phase.DING_QUE, 1, 67, 0,
         Tiles.parse("12347w 236s 459p 123z"), null,
         players.indices.map { SeatView(it, if (it == 0) 14 else 13, emptyList(), emptyList(), null, it == 1, null) },
@@ -59,5 +77,32 @@ internal object Fixtures {
     val drawn = actions.copy(myHand = Tiles.parse("123w 456s 68p 123z"), myDrawn = tile("6p"),
         legal = Tiles.parse("68p").map { Action.Discard(it) }, lastDiscard = null, lastDiscardSeat = null)
     val other = actions.copy(currentSeat = 1, legal = emptyList(), waitingFor = listOf(1))
+    val robbing = actions.copy(
+        currentSeat = 3, robSeat = 3, robTile = tile("3w"),
+        myHand = Tiles.parse("12456w 789s 22z"),
+        seats = actions.seats.map { seat ->
+            if (seat.seat == 3) seat.copy(handCount = 11, melds = listOf(Meld(MeldKind.PENG, tile("3w"), 1)))
+            else seat
+        },
+        legal = listOf(Action.Pass, Action.Hu),
+    )
+    val melds = actions.copy(
+        myHand = Tiles.parse("12z"), myDrawn = tile("2z"),
+        seats = actions.seats.map { seat ->
+            when (seat.seat) {
+                0 -> seat.copy(handCount = 2, melds = listOf(
+                    Meld(MeldKind.PENG, tile("3z"), 1), Meld(MeldKind.MING_GANG, tile("6w"), 2),
+                    Meld(MeldKind.BU_GANG, tile("3s"), 3), Meld(MeldKind.AN_GANG, tile("4s")),
+                ))
+                1 -> seat.copy(handCount = 1, melds = seat.melds + listOf(
+                    Meld(MeldKind.PENG, tile("5w"), 0), Meld(MeldKind.MING_GANG, tile("6p"), 2),
+                    Meld(MeldKind.BU_GANG, tile("3w"), 0),
+                ))
+                else -> seat
+            }
+        },
+        legal = Tiles.parse("12z").map { Action.Discard(it) },
+        lastDiscard = null, lastDiscardSeat = null,
+    )
     fun playing(round: RoundView) = room.copy(roundNo = 1, status = RoomStatus.PLAYING, round = round)
 }
