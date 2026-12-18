@@ -1,0 +1,12 @@
+# 本机开发覆盖文件，叠加在 compose.yaml 之上，由 tools/dev-up.sh 使用：
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d
+#
+# 把服务端口映射到宿主机 0.0.0.0:18300，局域网和 Tailscale 内的真机都能直接连接；
+# 开启开发用机器人。宿主机 8080 已被其他服务占用，不要改回 8080。
+
+services:
+  game-server:
+    ports:
+      - "0.0.0.0:${MJ_DEV_PORT:-18300}:8080"
+    environment:
+      MJ_BOTS: "true"

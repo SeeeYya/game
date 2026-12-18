@@ -1,0 +1,5 @@
+# deploy/Dockerfile 专用的上下文过滤（上下文是仓库根目录）。
+# 只放行镜像需要的文件，避免把 .gradle、android、data 等发送给 Docker。
+*
+!server/build/libs/game-server.jar
+!deploy/docker/mj.sh
