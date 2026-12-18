@@ -27,6 +27,7 @@ class ScreenTest {
     @Test fun waiting() = room("waiting", Fixtures.waiting)
     @Test fun dingQue() = room("dingque", Fixtures.playing(Fixtures.dingQue))
     @Test fun actions() = room("actions", Fixtures.playing(Fixtures.actions))
+    @Test fun responding() = room("responding", Fixtures.playing(Fixtures.responding))
     @Test fun drawn() = room("drawn", Fixtures.playing(Fixtures.drawn))
     @Test fun other() = room("other-turn", Fixtures.playing(Fixtures.other))
     @Test fun settlement() = room("settlement", Fixtures.settlement)

@@ -29,7 +29,27 @@ data class ClientState(
     val notice: String? = null,
     val canRestore: Boolean = false,
     val history: MatchHistory? = null,
+    /** 收到 Welcome 后为 true：下一条 RoomUpdate 无论版本号大小都作为新基线（服务端可能已回退）。 */
+    val resync: Boolean = false,
 )
+
+/** 出牌发出后等待 ActionResult 的最长时间，超时后清除待确认状态，允许重新操作。 */
+const val PENDING_TIMEOUT_MILLIS = 10_000L
+
+/** 连续多少次 WebSocket 握手失败后，用 /api/session 检查一次凭据。 */
+const val SESSION_CHECK_FAILURES = 3
+
+const val PENDING_TIMEOUT_NOTICE = "操作未得到服务器确认，请重试"
+
+/** 超时仍未确认则清除待确认出牌；只认发出时的 actionId，避免误清后来的操作。 */
+fun ClientState.expirePending(actionId: String): ClientState =
+    if (pending?.message?.actionId == actionId) copy(pending = null, notice = PENDING_TIMEOUT_NOTICE) else this
+
+// 视图已进入别的局或别的决策时，待确认的出牌不可能再生效（或已生效），不再阻塞操作。
+private fun PendingPlay.matches(room: RoomView): Boolean {
+    val round = room.round ?: return false
+    return message.roundNo == round.roundNo && message.decisionId == round.decisionId
+}
 
 fun backoffMillis(failures: Int): Long =
     if (failures <= 0) 0 else 1000L shl (failures - 1).coerceAtMost(3)
@@ -55,6 +75,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
             room = room.takeIf { sameRoom || keepResults },
             history = history.takeIf { msg.roomId == null },
             pending = pending?.takeIf { sameRoom && !it.resent }?.copy(resent = true),
+            resync = true,
         )
     }
     is ServerMsg.Lobby -> copy(lobby = msg.lobby)
@@ -71,7 +92,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
     }
     is ServerMsg.RoomUpdate -> {
         val previous = room?.takeIf { it.roomId == msg.room.roomId }
-        if (previous != null && msg.room.version <= previous.version) this
+        if (previous != null && !resync && msg.room.version <= previous.version) this
         else {
             val next = msg.room.withFinalStandings(previous)
             val wins = msg.events.filterIsInstance<RoundEvent.Won>().flatMap { it.wins }
@@ -82,8 +103,9 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
                 roomId = next.roomId,
                 room = next,
                 history = null,
-                pending = pending.takeIf { roomId == next.roomId },
+                pending = pending?.takeIf { roomId == next.roomId && it.matches(next) },
                 notice = tip.ifBlank { notice },
+                resync = false,
             )
         }
     }

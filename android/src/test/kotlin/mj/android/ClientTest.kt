@@ -3,8 +3,10 @@ package mj.android
 import kotlin.test.*
 import mj.android.net.*
 import mj.android.ui.Position
+import mj.android.ui.WAITING_OTHERS
 import mj.android.ui.faces
 import mj.android.ui.handWithDrawnLast
+import mj.android.ui.hint
 import mj.android.ui.position
 import mj.rules.api.*
 import mj.shared.*
@@ -59,6 +61,73 @@ class ClientTest {
         assertNull(lobby.pending)
         assertNull(lobby.room)
         assertNull(waiting.reduce(welcome.copy(roomId = "300000"), 120).pending)
+    }
+
+    @Test fun pendingPlayIsDroppedWhenTheViewMovesToAnotherDecisionOrRound() {
+        val play = ClientMsg.Play("123", 1, Fixtures.actions.decisionId, Action.Peng)
+        val waiting = joined.copy(pending = PendingPlay(play))
+        fun update(version: Long, round: RoundView?) =
+            waiting.reduce(ServerMsg.RoomUpdate(room.copy(version = version, round = round)), 130)
+        // 同一决策的其他变化（例如他人已表态）不影响待确认状态。
+        assertEquals(PendingPlay(play), update(room.version + 1, Fixtures.actions.copy(wallRemaining = 37)).pending)
+        assertNull(update(room.version + 1, Fixtures.actions.copy(decisionId = 25)).pending)
+        assertNull(update(room.version + 1, Fixtures.actions.copy(roundNo = 2)).pending)
+        assertNull(update(room.version + 1, null).pending)
+        // 被丢弃的旧版本更新不能清除待确认状态。
+        assertEquals(PendingPlay(play), update(room.version, Fixtures.actions.copy(decisionId = 25)).pending)
+    }
+
+    @Test fun pendingPlayExpiresOnlyForTheSameAction() {
+        val play = ClientMsg.Play("123", 1, Fixtures.actions.decisionId, Action.Peng)
+        val waiting = joined.copy(pending = PendingPlay(play))
+        val expired = waiting.expirePending("123")
+        assertNull(expired.pending)
+        assertEquals(PENDING_TIMEOUT_NOTICE, expired.notice)
+        assertSame(waiting, waiting.expirePending("456"))
+        assertSame(joined, joined.expirePending("123"))
+        assertEquals(10_000L, PENDING_TIMEOUT_MILLIS)
+    }
+
+    @Test fun firstRoomUpdateAfterWelcomeIsANewBaselineEvenIfOlder() {
+        val rolledBack = room.copy(version = 3, round = Fixtures.actions.copy(decisionId = 5))
+        val baseline = joined.reduce(welcome, 200).reduce(ServerMsg.RoomUpdate(rolledBack), 201)
+        assertEquals(rolledBack, baseline.room)
+        assertFalse(baseline.resync)
+        // 基线建立后恢复正常的版本比较。
+        assertSame(baseline, baseline.reduce(ServerMsg.RoomUpdate(rolledBack.copy(version = 2)), 202))
+        assertSame(baseline, baseline.reduce(ServerMsg.RoomUpdate(rolledBack), 202))
+        assertEquals(4, baseline.reduce(ServerMsg.RoomUpdate(rolledBack.copy(version = 4)), 203).room?.version)
+        // Lobby、Pong 等不消耗基线机会。
+        val reconnected = joined.reduce(welcome, 210).reduce(ServerMsg.Lobby(Fixtures.lobby), 211)
+            .reduce(ServerMsg.Pong(200, 0), 212)
+        assertEquals(rolledBack, reconnected.reduce(ServerMsg.RoomUpdate(rolledBack), 213).room)
+    }
+
+    @Test fun responseWindowHintNamesNobodyAndKeepsOwnButtons() {
+        val table = Fixtures.playing(Fixtures.actions)
+        // 有人可碰时，三个非出牌座位拿到的 waitingFor 相同，只有 legal 不同。
+        for (seat in 0..2) {
+            val view = Fixtures.responding.copy(mySeat = seat)
+            assertEquals(WAITING_OTHERS, view.hint(table)?.text)
+        }
+        val discarder = Fixtures.responding.copy(mySeat = 3)
+        assertEquals(WAITING_OTHERS, discarder.hint(table)?.text)
+        // 本人需决定时只显示按钮，不出现等待提示。
+        assertNull(Fixtures.actions.hint(table))
+        assertNull(Fixtures.robbing.hint(table))
+        assertEquals("过手胡", Fixtures.actions.copy(legal = listOf(Action.Pass, Action.Peng), passedHu = true).hint(table)?.text)
+        assertEquals(WAITING_OTHERS, Fixtures.robbing.copy(legal = emptyList()).hint(table)?.text)
+        for (view in listOf(Fixtures.responding, Fixtures.robbing.copy(legal = emptyList()))) {
+            val text = view.hint(table)!!.text
+            for (seat in 0 until SEATS) assertFalse(table.name(seat) in text)
+        }
+    }
+
+    @Test fun publicTurnsAndDingQueStillNameThePlayers() {
+        val table = Fixtures.playing(Fixtures.other)
+        assertEquals("等待 竹林听雨", Fixtures.other.hint(table)?.text)
+        assertEquals("请选择出牌", Fixtures.drawn.hint(table)?.text)
+        assertEquals("等待 老周、南风", Fixtures.dingQue.hint(table)?.text)
     }
 
     @Test fun keepsFinalResultsWhenTheServerReleasesSeats() {

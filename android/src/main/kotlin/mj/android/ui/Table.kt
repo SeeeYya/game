@@ -45,6 +45,26 @@ internal fun Meld.faces(addingTile: Tile?): List<Tile?> = when {
     else -> List(4) { tile }
 }
 
+internal data class Hint(val text: String, val color: Color)
+
+internal const val WAITING_OTHERS = "等待其他玩家"
+
+/**
+ * 操作栏左侧的提示。弃牌或抢杠响应窗口内（出牌或补杠者不在 waitingFor 中）不点名，
+ * 以免暴露谁有碰杠胡；本人有操作时只显示按钮。定缺进度与当前摸打座位本就公开，照常点名。
+ */
+internal fun RoundView.hint(room: RoomView): Hint? {
+    val responding = phase == Phase.PLAYING && currentSeat !in waitingFor
+    val others = waitingFor.filter { it != mySeat }
+    return when {
+        responding && legal.isEmpty() -> Hint(WAITING_OTHERS, Mist)
+        !responding && others.isNotEmpty() -> Hint("等待 " + others.joinToString("、") { room.name(it) }, Mist)
+        passedHu -> Hint("过手胡", Gold)
+        legal.any { it is Action.Discard } -> Hint("请选择出牌", Mint)
+        else -> null
+    }
+}
+
 @Composable
 fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, Action) -> Unit) {
     val seats = round.seats.associateBy { position(round.mySeat, it.seat) }
@@ -88,12 +108,8 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, A
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Player(room, round, self)
-                val waiting = round.waitingFor.filter { it != self.seat }
                 Box(Modifier.weight(1f)) {
-                    if (waiting.isNotEmpty()) {
-                        Label("等待 " + waiting.joinToString("、") { room.name(it) }, 13, Mist)
-                    } else if (round.passedHu) Label("过手胡", 13, Gold)
-                    else if (round.legal.any { it is Action.Discard }) Label("请选择出牌", 13, Mint)
+                    round.hint(room)?.let { Label(it.text, 13, it.color) }
                 }
                 Actions(round.legal, round.robTile != null, enabled, act)
             }

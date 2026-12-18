@@ -1,13 +1,17 @@
 package mj.android
 
 import android.os.Looper
+import java.time.Duration
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
+import mj.android.net.Connection
 import mj.android.net.GameClient
+import mj.android.net.PENDING_TIMEOUT_MILLIS
+import mj.android.net.PENDING_TIMEOUT_NOTICE
 import mj.rules.api.Action
 import mj.shared.*
 import okhttp3.Response
@@ -54,10 +58,40 @@ class GameClientTest {
         }
     })
 
-    private fun await(description: String, condition: () -> Boolean) {
+    /** 只发初始消息、不回应 Play 的连接，模拟服务端出错后不回 ActionResult。 */
+    private fun silent(vararg messages: ServerMsg) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            messages.forEach { webSocket.send(MjJson.encodeToString(ServerMsg.serializer(), it)) }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val msg = MjJson.decodeFromString<ClientMsg>(text)
+            if (msg is ClientMsg.Play) plays.add(msg)
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, "")
+        }
+    })
+
+    /** 服务端拒绝凭据：先发 Error(INVALID_TOKEN) 再关闭，可选择在 Welcome 之后才发。 */
+    private fun rejected(afterWelcome: Boolean) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            fun send(msg: ServerMsg) = webSocket.send(MjJson.encodeToString(ServerMsg.serializer(), msg))
+            if (afterWelcome) send(ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, null))
+            send(ServerMsg.Error(ApiError(ErrorCode.INVALID_TOKEN, "invalid token")))
+            webSocket.close(4401, "invalid token")
+        }
+    })
+
+    private val invalidToken = MockResponse().setResponseCode(401)
+        .setBody(MjJson.encodeToString(ApiError(ErrorCode.INVALID_TOKEN, "expired")))
+
+    /** step 大于 0 时每轮推进主线程时钟，用于等待退避重连和超时。 */
+    private fun await(description: String, step: Duration = Duration.ZERO, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (!condition()) {
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(step)
             check(System.nanoTime() < deadline) { "Timed out waiting for $description" }
             Thread.sleep(10)
         }
@@ -140,6 +174,74 @@ class GameClientTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(client.state.value.history?.roomId)
         assertEquals(Fixtures.matches, client.state.value.history?.matches)
+    }
+
+    private fun signIn(vararg responses: MockResponse, test: (MockWebServer, GameClient) -> Unit) {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody(MjJson.encodeToString(AuthResponse.serializer(), auth)))
+            responses.forEach(server::enqueue)
+            server.start()
+            Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+                val client = ViewModelProvider(activity.get())[GameClient::class.java]
+                client.login(server.url("/").toString(), RedeemRequest("ABCDEFGH", "小川", 0))
+                assertEquals("/api/redeem", server.takeRequest().path)
+                test(server, client)
+            }
+        }
+    }
+
+    private fun assertSignedOut(server: MockWebServer, client: GameClient, requests: Int) {
+        // 登录过程中 player 也为空，因此以失效提示为准。
+        await("sign-out", Duration.ofMillis(100)) { client.state.value.notice != null }
+        assertNull(client.state.value.player)
+        assertContains(client.state.value.notice!!, "失效")
+        assertFalse(client.state.value.canRestore)
+        assertEquals(Connection.OFFLINE, client.state.value.connection)
+        // 不再重连：继续推进时钟也没有新的请求。
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        Thread.sleep(200)
+        assertEquals(requests, server.requestCount)
+    }
+
+    @Test fun pendingPlayIsReleasedWhenNoActionResultArrives() = signIn(
+        silent(ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, room.roomId), ServerMsg.RoomUpdate(room)),
+    ) { _, client ->
+        await("room") { client.state.value.room == room }
+        client.play(1, Fixtures.actions.decisionId, Action.Peng)
+        await("play delivered") { plays.size == 1 }
+        assertNotNull(client.state.value.pending)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PENDING_TIMEOUT_MILLIS - 100))
+        assertNotNull(client.state.value.pending)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertNull(client.state.value.pending)
+        assertEquals(PENDING_TIMEOUT_NOTICE, client.state.value.notice)
+        assertEquals(Connection.ONLINE, client.state.value.connection)
+    }
+
+    @Test fun invalidTokenBeforeWelcomeReturnsToLogin() = signIn(rejected(afterWelcome = false)) { server, client ->
+        assertSignedOut(server, client, requests = 2)
+    }
+
+    @Test fun invalidTokenAfterWelcomeReturnsToLogin() = signIn(rejected(afterWelcome = true)) { server, client ->
+        assertSignedOut(server, client, requests = 2)
+    }
+
+    @Test fun threeFailedHandshakesCheckTheSessionAndSignOutOn401() = signIn(
+        *Array(3) { MockResponse().setResponseCode(503) }, invalidToken,
+    ) { server, client ->
+        assertSignedOut(server, client, requests = 5)
+        assertEquals(List(3) { "/ws?token=test-token" } + "/api/session", List(4) { server.takeRequest().path })
+    }
+
+    @Test fun validSessionAfterFailedHandshakesKeepsReconnecting() = signIn(
+        *Array(3) { MockResponse().setResponseCode(503) },
+        MockResponse().setBody(MjJson.encodeToString(AuthResponse.serializer(), auth)),
+        connection(),
+    ) { server, client ->
+        await("room after retries", Duration.ofMillis(100)) { client.state.value.room == room }
+        assertNotNull(client.state.value.player)
+        assertEquals(List(3) { "/ws?token=test-token" } + "/api/session" + "/ws?token=test-token",
+            List(5) { server.takeRequest().path })
     }
 
     @Test fun redeemRejoinResendAndRestore() {
