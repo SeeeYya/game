@@ -7,6 +7,7 @@
 | `deploy/Dockerfile` | 服务端镜像，基于 `eclipse-temurin:17-jre`，复制宿主机构建好的 fat jar，以非 root 用户 `mj` 运行 |
 | `deploy/compose.yaml` | 正式部署：`game-server`（不映射宿主机端口）和 `cloudflared`（`tunnel` profile） |
 | `deploy/compose.dev.yaml` | 开发覆盖：映射宿主机 `0.0.0.0:18300`，开启机器人 |
+| `deploy/compose.prod.yaml` | 远程生产覆盖，绑定 `127.0.0.1:18300`，限制内存 320 MiB，关闭机器人 |
 | `deploy/.env.example` | 全部配置变量及说明，复制为 `deploy/.env` 使用 |
 | `deploy/data/` | 持久卷，SQLite 数据库 `mj.db` 所在目录（不入库） |
 | `tools/*.sh` | 运维脚本，可在任意目录调用 |
@@ -23,6 +24,9 @@
 | `tools/backup.sh <目录>` | 在线备份数据库到目录，保留最近 14 份 |
 | `tools/restore.sh <备份文件> [--yes]` | 停服、替换数据库、启动 |
 | `tools/build-apk.sh [服务器地址]` | 构建 debug APK 并打印路径 |
+| `tools/deploy-remote.sh [--dry-run] <ssh目标> [远程目录]` | 本机构建，传输镜像，备份并更新远程服务 |
+| `tools/backup-remote.sh <ssh目标> <本地目录>` | 从远程在线备份到本机，保留最近 30 份 |
+| `tools/loadtest/run.sh` | 在独立本机项目中用 10 个客户端验证生产配置，见 [压测报告](loadtest.md) |
 
 ## 1. 本机开发启动
 
@@ -90,7 +94,7 @@ tools/invite.sh 4
 
 在运行中的 `game-server` 容器里执行 `invite` 子命令，每行输出一个 8 位一次性邀请码，开发和正式环境都可以用。每次 1～100 个。
 
-子命令和服务进程共享容器的 768m 内存上限，堆大小由 `MJ_CLI_JAVA_OPTS`（默认 `-Xmx96m`）控制。也可以手工执行：`docker exec linshui-mj-game-server-1 mj invite 4`。
+子命令和服务进程共享容器内存上限（基础配置 768m，第 8 节生产覆盖 320m），子命令堆大小由 `MJ_CLI_JAVA_OPTS`（默认 `-Xmx96m`）控制。也可以手工执行：`docker exec linshui-mj-game-server-1 mj invite 4`。
 
 ## 4. 备份与恢复
 
@@ -233,3 +237,48 @@ cd deploy && docker compose --profile tunnel up -d
 **Cloudflare 返回 502/1033。** 1033 表示 Tunnel 未连接，检查 `cloudflared`。502 表示 Tunnel 已连接但到不了源站：确认 Published application 的 URL 是 `game-server:8080`、类型为 HTTP，且 `game-server` 处于 healthy。
 
 **WebSocket 偶发断开。** Cloudflare 边缘更新时会断开长连接，属于预期行为，客户端会自动重连。若频繁断开，记录时间点和 `cloudflared` 日志，作为是否切换直连的依据。
+
+## 8. 生产部署到远程服务器
+
+适用于已有 Cloudflare Tunnel 且 `cloudflared` 使用宿主机网络的服务器。在 Cloudflare 后台把新增主机名的 HTTP 源站设为 `http://127.0.0.1:18300`。本方案只启动 `linshui-mj` 项目的 `game-server`。第 5 节的 `tunnel` profile 用于单独新建隧道的场景。
+
+本机需有构建环境、Docker、Compose 和 SSH 客户端。远端为 x86_64 Linux，需有 Bash、tar、Docker、Compose v2.20.2+ 和 curl，SSH 用户能执行 Docker 命令并写入部署目录。Java 随镜像提供。下例中 `user@example` 可换成 SSH 配置中的别名。远程目录默认为登录用户主目录下的 `linshui-mj`，也可传入绝对路径。后续部署沿用相同目录。
+
+```bash
+tools/deploy-remote.sh --dry-run user@example
+tools/deploy-remote.sh user@example
+```
+
+1. `--dry-run` 只打印计划。实际部署先同步 `compose.yaml`、`compose.prod.yaml` 和 `.env.example`。若远端缺少 `.env`，脚本会提示并退出。首次在远端部署目录执行以下命令，按需编辑配置，再从本机重跑部署命令。已有 `.env` 会保留。
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   ```
+   仅在需要管理接口时配置 `MJ_ADMIN_TOKEN`，可用 `openssl rand -base64 32` 生成。已有 Tunnel 由宿主机管理，`TUNNEL_TOKEN` 可留空。
+2. 本机按远端 `data/` 的非 root UID/GID 构建 fat jar 和镜像。镜像标签为 `prod-<git 短哈希>`，工作区有改动时带 `-dirty`。镜像经 `docker save | gzip` 通过 SSH 送入远端 `docker load`。这次部署显式指定镜像和标签，优先于远端 `.env`。
+3. 已有 `data/mj.db` 时，先在 `data/backups/` 留下 `predeploy-日期-时间-进程号.db`。运行中的服务用 `mj backup` 在线备份，服务已停止时使用一次性 Compose 容器。备份失败即终止升级。升级前副本保留在远端，定期检查磁盘占用。
+4. 脚本叠加生产覆盖文件，执行 `up -d`，等待容器健康并在远端检查 `http://127.0.0.1:18300/api/health` 返回 `ok`。启动或健康检查失败时输出最近 80 行服务日志并返回非零状态。容器上限 320 MiB，服务堆上限 160 MiB，机器人强制关闭。部署后再从手机检查公网域名的健康接口和 WebSocket 登录。
+
+回滚到远端已有镜像时，在远端部署目录执行下列命令，替换成已验证的旧标签。需要恢复数据库时先按第 4 节准备对应版本的备份。
+
+```bash
+docker images linshui-mj/game-server
+MJ_IMAGE=linshui-mj/game-server MJ_TAG=prod-旧哈希 docker compose -p linshui-mj \
+  -f compose.yaml -f compose.prod.yaml up -d --no-build --pull never --wait game-server
+```
+
+## 9. 远程备份
+
+在本机执行，目标目录应放在独立于远程服务器的设备上。本机需有 Bash、GNU coreutils、SSH 客户端和 Python 3（含 sqlite3 模块）。
+
+```bash
+tools/backup-remote.sh user@example "$HOME/mj-backups"
+```
+
+脚本按 Compose 项目和服务标签定位唯一运行中的容器，在容器内用 `mj backup` 生成 SQLite 一致性副本，经过 SSH 标准输出传回本机。临时文件通过 SQLite 文件头和 `PRAGMA integrity_check` 校验后才发布为 `mj-remote-YYYYmmdd-HHMMSS.db`，标准输出打印完整路径。传输或校验失败时保留已有备份。每次成功后仅轮转该目录里相同命名格式的文件，保留最新 30 份。不同服务器请使用各自的目录。
+
+可在本机配置 SSH 密钥和定时任务，每天 4:30 拉取一次。恢复时将选定的备份复制到运行服务的机器，按第 4 节操作。
+
+```cron
+30 4 * * * /path/to/repo/tools/backup-remote.sh user@example /path/to/mj-backups >> /path/to/mj-remote-backup.log 2>&1
+```
