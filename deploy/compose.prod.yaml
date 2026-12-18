@@ -1,0 +1,9 @@
+# 复用宿主机网络中的现有 Tunnel。与 compose.yaml 叠加，只启动 game-server。
+services:
+  game-server:
+    ports:
+      - "127.0.0.1:18300:8080"
+    mem_limit: 320m
+    environment:
+      JAVA_OPTS: "-Xmx160m -XX:+UseSerialGC -XX:MaxMetaspaceSize=96m -Xss512k -XX:+ExitOnOutOfMemoryError"
+      MJ_BOTS: "false"
