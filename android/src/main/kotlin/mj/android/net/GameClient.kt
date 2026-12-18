@@ -52,7 +52,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             requestTimeoutMillis = 15_000
         }
     }
-    private val mutable = MutableStateFlow(ClientState(prefs.server))
+    private val mutable = MutableStateFlow(ClientState(prefs.server, soundEnabled = prefs.soundEnabled))
     val state = mutable.asStateFlow()
     private var session: Job? = null
     private var historyRequest: Job? = null
@@ -114,10 +114,16 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         resetSession(server, Connection.OFFLINE)
     }
 
-    // 诊断覆盖本次启动，退出登录只中止当前重连计时，保留采样与历史。
+    fun setSoundEnabled(enabled: Boolean) {
+        prefs.soundEnabled = enabled
+        mutable.update { it.copy(soundEnabled = enabled) }
+    }
+
+    // 诊断覆盖本次启动，退出登录只中止当前重连计时，保留采样、历史与音效设置。
     private fun resetSession(server: String, connection: Connection) {
         mutable.update {
-            ClientState(server, connection, diagnostics = it.diagnostics.copy(disconnectedAt = null))
+            ClientState(server, connection, diagnostics = it.diagnostics.copy(disconnectedAt = null),
+                soundEnabled = it.soundEnabled)
         }
     }
 

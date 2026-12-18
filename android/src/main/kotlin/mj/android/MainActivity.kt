@@ -9,7 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import mj.android.net.GameClient
 import mj.android.ui.GameApp
 
@@ -23,11 +28,16 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+        lifecycleScope.launch(Dispatchers.Default) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                playTableSounds(applicationContext, client.state)
+            }
+        }
         setContent {
             val state by client.state.collectAsStateWithLifecycle()
             GameApp(
                 state, client::send, client::play, client::login, client::restore, client::logout,
-                client::dismissNotice, client::showHistory, client::backFromHistory,
+                client::dismissNotice, client::showHistory, client::backFromHistory, client::setSoundEnabled,
             )
         }
     }

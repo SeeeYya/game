@@ -121,7 +121,7 @@ class ScreenTest {
         scope.launch { recomposer.runRecomposeAndApplyChanges() }
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             controller.get().setContent(recomposer) {
-                GameApp(state(), {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
+                GameApp(state(), {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, {})
                 extra()
             }
             Stage(controller.get(), clock).check()
@@ -161,7 +161,7 @@ class ScreenTest {
     @OptIn(ExperimentalRoborazziApi::class)
     private fun capture(name: String, state: ClientState, settings: SettingsPage? = null) = show({ state }, {
         // 使用固定示例版本，避免每次提交改变截图。
-        if (settings != null) Settings(state, settings, {}, {}, version = "0.1.24+0b22ff0")
+        if (settings != null) Settings(state, settings, {}, {}, {}, version = "0.1.24+0b22ff0")
     }) {
         settle(SETTLE)
         val path = "screenshots/$name.png"
