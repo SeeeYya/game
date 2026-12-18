@@ -25,7 +25,10 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state by client.state.collectAsStateWithLifecycle()
-            GameApp(state, client::send, client::play, client::login, client::restore, client::logout, client::dismissNotice)
+            GameApp(
+                state, client::send, client::play, client::login, client::restore, client::logout,
+                client::dismissNotice, client::showHistory, client::backFromHistory,
+            )
         }
     }
 }

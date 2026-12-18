@@ -10,6 +10,13 @@ enum class Connection(val label: String) {
 
 data class PendingPlay(val message: ClientMsg.Play, val resent: Boolean = false)
 
+data class MatchHistory(
+    val matches: List<MatchSummary>? = null,
+    val roomId: String? = null,
+    val detail: MatchDetail? = null,
+    val error: String? = null,
+)
+
 data class ClientState(
     val server: String,
     val connection: Connection = Connection.OFFLINE,
@@ -21,6 +28,7 @@ data class ClientState(
     val pending: PendingPlay? = null,
     val notice: String? = null,
     val canRestore: Boolean = false,
+    val history: MatchHistory? = null,
 )
 
 fun backoffMillis(failures: Int): Long =
@@ -34,7 +42,7 @@ fun ApiError.display(): String = when (code) {
     else -> message.ifBlank { code.name }
 }
 
-fun RoomView.name(seat: Int) = seats[seat]?.player?.nickname ?: "${seat + 1} 号位"
+fun RoomView.name(seat: Int) = match?.players?.get(seat)?.nickname ?: seats[seat]?.player?.nickname ?: "${seat + 1} 号位"
 
 fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
     is ServerMsg.Welcome -> {
@@ -45,6 +53,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
             player = msg.player,
             roomId = if (keepResults) roomId else msg.roomId,
             room = room.takeIf { sameRoom || keepResults },
+            history = history.takeIf { msg.roomId == null },
             pending = pending?.takeIf { sameRoom && !it.resent }?.copy(resent = true),
         )
     }
@@ -72,6 +81,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
             copy(
                 roomId = next.roomId,
                 room = next,
+                history = null,
                 pending = pending.takeIf { roomId == next.roomId },
                 notice = tip.ifBlank { notice },
             )
@@ -79,9 +89,9 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
     }
 }
 
-// 服务端可在结束时释放座位。沿用最后一次座位身份，按完整战绩重算已释放座位的总分。
+// 兼容未下发 match 的旧服务端，只有座位已释放时才回退到本地战绩。
 private fun RoomView.withFinalStandings(previous: RoomView?): RoomView {
-    if (status != RoomStatus.FINISHED || previous == null || null !in seats) return this
+    if (match != null || status != RoomStatus.FINISHED || previous == null || null !in seats) return this
     return copy(seats = seats.mapIndexed { index, seat ->
         seat ?: previous.seats[index]?.copy(total = history.sumOf { it.net[index] })
     })

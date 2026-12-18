@@ -31,6 +31,8 @@ fun GameApp(
     restore: () -> Unit,
     logout: (String) -> Unit,
     dismiss: () -> Unit,
+    showHistory: (String?) -> Unit,
+    backFromHistory: () -> Unit,
 ) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
@@ -41,7 +43,7 @@ fun GameApp(
                 Box(Modifier.fillMaxSize()) {
                     if (state.room?.status != RoomStatus.PLAYING) Landscape()
                     if (state.player == null) Login(state, login, restore)
-                    else Home(state, send, play, logout)
+                    else Home(state, send, play, logout, showHistory, backFromHistory)
                     state.notice?.let { message ->
                         LaunchedEffect(message) {
                             delay(4200)
@@ -63,40 +65,58 @@ private fun Home(
     send: (ClientMsg) -> Unit,
     play: (Int, Int, Action) -> Unit,
     logout: (String) -> Unit,
+    showHistory: (String?) -> Unit,
+    backFromHistory: () -> Unit,
 ) {
     val room = state.room
+    val archive = state.history
     var settings by remember { mutableStateOf(false) }
-    var history by remember(state.roomId, room?.status) { mutableStateOf(false) }
+    var roundHistory by remember(state.roomId, room?.status) { mutableStateOf(false) }
     var vote by remember(state.roomId, room?.dissolve) { mutableStateOf(room?.dissolve != null) }
     val finished = room?.status == RoomStatus.FINISHED
     val settling = room?.status == RoomStatus.BETWEEN_ROUNDS || finished
-    BackHandler(history) { history = false }
+    BackHandler(roundHistory) { roundHistory = false }
+    BackHandler(archive != null, onBack = backFromHistory)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().background(Dark).padding(horizontal = 16.dp).height(44.dp),
             verticalAlignment = Alignment.CenterVertically) {
             TileFace(Tile.ZHONG, 19.dp)
             Spacer(Modifier.width(9.dp))
             Label(when {
-                history -> "本场战绩"
+                archive?.roomId != null -> "战绩详情"
+                archive != null -> "我的战绩"
+                roundHistory -> "本场战绩"
                 finished -> "总排名"
                 settling -> "本局结算"
                 state.roomId != null -> "房间"
                 else -> "邻水麻将"
             }, 18, Gold, true)
             Spacer(Modifier.width(12.dp))
-            if (state.roomId != null) RoomNumber(state.roomId)
-            else Label("${state.lobby.onlineCount} 人在线", 13, Mint)
+            when {
+                state.roomId != null -> RoomNumber(state.roomId)
+                archive?.roomId != null -> {
+                    RoomNumber(archive.roomId)
+                    archive.detail?.summary?.let {
+                        Label("${it.dateLabel()}    ${it.roundsPlayed}/${it.totalRounds} 局    ${it.statusLabel()}",
+                            13, Mist, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+                archive == null -> Label("${state.lobby.onlineCount} 人在线", 13, Mint)
+            }
             Spacer(Modifier.weight(1f))
             if (room != null) {
-                if (history) Link("返回", Gold) { history = false }
-                else if (!settling && (room.history.isNotEmpty() || room.round != null)) Link("战绩") { history = true }
+                if (roundHistory) Link("返回", Gold) { roundHistory = false }
+                else if (!settling && (room.history.isNotEmpty() || room.round != null)) Link("战绩") { roundHistory = true }
                 if (!finished && room.status != RoomStatus.WAITING) {
                     Link(if (room.dissolve == null) "解散" else "投票中", Gold) { vote = true }
                 }
                 if (!finished && room.status != RoomStatus.PLAYING) {
                     Link("离座") { send(ClientMsg.LeaveRoom) }
                 }
+            } else if (archive != null) {
+                Link(if (archive.roomId == null) "返回大厅" else "返回列表", Gold, backFromHistory)
             } else {
+                if (state.roomId == null) Link("战绩", Gold) { showHistory(null) }
                 Avatar(state.player!!.avatar, 27.dp)
                 Label(state.player.nickname, 14, modifier = Modifier.padding(start = 7.dp).widthIn(max = 130.dp))
             }
@@ -105,9 +125,10 @@ private fun Home(
             Link("设置") { settings = true }
         }
         when {
+            archive != null -> HistoryPage(archive, requireNotNull(state.player).id, showHistory)
             state.roomId == null -> Lobby(state.lobby, send)
             room == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Label("正在恢复房间…") }
-            history || settling -> Settlement(room, history, send)
+            roundHistory || settling -> Settlement(room, roundHistory, send)
             room.status == RoomStatus.WAITING -> Waiting(room, send)
             room.round != null -> Table(room, requireNotNull(room.round),
                 state.pending == null && state.connection == Connection.ONLINE, play)
