@@ -23,8 +23,8 @@ class ClientTest {
         val decoded = decodeFrame(MjJson.encodeToString(ServerMsg.serializer(), update))
         assertEquals(update, decoded)
         val received = Fixtures.state.reduce(decoded, 102)
-        assertContains(received.notice!!, "竹林听雨")
-        assertContains(received.notice!!, "清七对 15 番")
+        assertEquals(RoundEvent.Won(listOf(Fixtures.win)), received.events.single().event)
+        assertNull(received.notice)
         assertEquals("服务器未开启机器人",
             joined.reduce(ServerMsg.Error(ApiError(ErrorCode.BOTS_DISABLED, "disabled")), 0).notice)
     }
@@ -128,6 +128,59 @@ class ClientTest {
         assertEquals("等待 竹林听雨", Fixtures.other.hint(table)?.text)
         assertEquals("请选择出牌", Fixtures.drawn.hint(table)?.text)
         assertEquals("等待 老周、南风", Fixtures.dingQue.hint(table)?.text)
+    }
+
+    @Test fun queuesEveryEventOnceWithIncreasingIds() {
+        fun update(version: Long, vararg events: RoundEvent) =
+            ServerMsg.RoomUpdate(room.copy(version = room.version + version), events.toList())
+        val first = joined.reduce(update(1, RoundEvent.Discarded(1, Tiles.parse("9w").single()), RoundEvent.Drew(2)), 1)
+        val second = first.reduce(update(2, RoundEvent.Drew(3)), 2)
+        assertEquals(listOf(1L, 2L, 3L), second.events.map { it.id })
+        assertTrue(second.events.all { it.mySeat == 0 && it.net == null })
+        // 过期更新不产生动画。
+        assertSame(second, second.reduce(update(2, RoundEvent.Drew(3)), 3))
+        val many = (3L..40L).fold(second) { state, i -> state.reduce(update(i, RoundEvent.Drew(0)), i) }
+        assertEquals(16, many.events.size)
+        assertEquals(41L, many.events.last().id)
+    }
+
+    @Test fun winCarriesOnlyTheScoresAddedByThatUpdate() {
+        val old = Payment(3, 2, 4, "点炮")
+        val before = joined.reduce(ServerMsg.RoomUpdate(room.copy(version = room.version + 1,
+            round = Fixtures.actions.copy(payments = listOf(old)))), 1)
+        val after = room.copy(version = room.version + 2, round = Fixtures.actions.copy(payments = listOf(old, Payment(2, 1, 15, "点炮"))))
+        val won = before.reduce(ServerMsg.RoomUpdate(after, listOf(RoundEvent.Won(listOf(Fixtures.win)), RoundEvent.Drew(3))), 2)
+        assertEquals(listOf(listOf(0, 15, -15, 0), null), won.events.map { it.net })
+    }
+
+    @Test fun finalWinKeepsTheTableUntilTheNextRoundStarts() {
+        val win = Fixtures.win.copy(seat = 1, tile = Tiles.parse("1w").single(), fromSeat = 3)
+        val result = Fixtures.result.copy(wins = listOf(win), payments = listOf(Payment(3, 1, 15, "点炮")), net = listOf(0, 15, 0, -15))
+        val settled = Fixtures.settlement.copy(version = room.version + 1, history = listOf(result))
+        val state = joined.reduce(ServerMsg.RoomUpdate(settled, listOf(RoundEvent.Won(listOf(win)), RoundEvent.Ended(result))), 1)
+        assertEquals(settled, state.room)
+        val finale = assertNotNull(state.finale)
+        assertEquals(state.events.last().id, finale.id)
+        assertEquals(result.net, state.events.last().net)
+        val last = assertNotNull(finale.room.round)
+        assertEquals(win, last.seats[1].won)
+        // 被胡走的一万离开南风的牌河。
+        assertEquals(Fixtures.actions.seats[3].discards.dropLast(1), last.seats[3].discards)
+        assertTrue(last.legal.isEmpty())
+        assertEquals(result.net, last.payments.net())
+        val ready = state.reduce(ServerMsg.RoomUpdate(settled.copy(version = settled.version + 1)), 2)
+        assertEquals(finale, ready.finale)
+        assertNull(ready.reduce(ServerMsg.RoomUpdate(room.copy(version = settled.version + 2)), 3).finale)
+    }
+
+    @Test fun closingPutsTheLastDiscardOnTheTable() {
+        val view = Fixtures.drawn
+        val tile = Tiles.parse("6p").single()
+        val result = Fixtures.result
+        val last = view.closing(listOf(RoundEvent.Discarded(0, tile), RoundEvent.Ended(result)))
+        assertEquals(view.seats[0].discards + tile, last.seats[0].discards)
+        assertEquals(view.myHand - tile, last.myHand)
+        assertEquals(Phase.FINISHED, last.phase)
     }
 
     @Test fun keepsFinalResultsWhenTheServerReleasesSeats() {

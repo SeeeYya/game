@@ -108,5 +108,19 @@ internal object Fixtures {
         legal = Tiles.parse("12z").map { Action.Discard(it) },
         lastDiscard = null, lastDiscardSeat = null,
     )
+    /** 残局：牌河最长、已有人胡牌、对家牌组最多。 */
+    val crowded = melds.copy(
+        wallRemaining = 3,
+        payments = listOf(Payment(2, 1, 115, "点炮"), Payment(3, 1, 20, "自摸")),
+        seats = melds.seats.map { seat ->
+            seat.copy(
+                discards = (seat.discards + Tiles.parse("123456789p 123456789s 123w 12z")).take(if (seat.seat == 0) 26 else 22),
+                melds = if (seat.seat == 2) melds.seats[1].melds else seat.melds,
+                handCount = if (seat.seat == 2) 1 else seat.handCount,
+                won = win.takeIf { seat.seat == 1 || seat.seat == 2 },
+            )
+        },
+        lastDiscard = tile("1p"), lastDiscardSeat = 3,
+    )
     fun playing(round: RoundView) = room.copy(roundNo = 1, status = RoomStatus.PLAYING, round = round)
 }

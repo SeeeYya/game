@@ -1,6 +1,6 @@
 package mj.android.net
 
-import mj.rules.api.RoundEvent
+import mj.rules.api.*
 import mj.shared.*
 
 enum class Connection(val label: String) {
@@ -17,6 +17,17 @@ data class MatchHistory(
     val error: String? = null,
 )
 
+/**
+ * 待播放的牌桌动画。状态流会合并连续更新，所以事件进队列，界面按递增的 id 取未播过的部分。
+ * net 为本次更新新增收付的四家净额，只挂在该次更新的最后一条胡牌或终局事件上。
+ */
+data class TableEvent(val id: Long, val mySeat: Int, val event: RoundEvent, val net: List<Int>? = null)
+
+/** 一局的最后画面。服务端结算后立即清空 round，界面先用它播完胡牌动画再切到结算页。 */
+data class Finale(val id: Long, val room: RoomView)
+
+private const val MAX_TABLE_EVENTS = 16
+
 data class ClientState(
     val server: String,
     val connection: Connection = Connection.OFFLINE,
@@ -32,6 +43,8 @@ data class ClientState(
     /** 收到 Welcome 后为 true：下一条 RoomUpdate 无论版本号大小都作为新基线（服务端可能已回退）。 */
     val resync: Boolean = false,
     val diagnostics: NetworkDiagnostics = NetworkDiagnostics(),
+    val events: List<TableEvent> = emptyList(),
+    val finale: Finale? = null,
 )
 
 /** 出牌发出后等待 ActionResult 的最长时间，超时后清除待确认状态，允许重新操作。 */
@@ -107,21 +120,72 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
         if (previous != null && !resync && msg.room.version <= previous.version) this
         else {
             val next = msg.room.withFinalStandings(previous)
-            val wins = msg.events.filterIsInstance<RoundEvent.Won>().flatMap { it.wins }
-            val tip = wins.joinToString("   ") {
-                "${next.name(it.seat)} 胡了 · ${it.score.pattern} ${it.score.total} 番"
-            }
+            val fresh = tableEvents(previous, next, msg.events)
             copy(
                 roomId = next.roomId,
                 room = next,
                 history = null,
                 pending = pending?.takeIf { roomId == next.roomId && it.matches(next) },
-                notice = tip.ifBlank { notice },
                 resync = false,
+                events = (events + fresh).takeLast(MAX_TABLE_EVENTS),
+                finale = when {
+                    next.round != null -> null
+                    fresh.lastOrNull()?.event is RoundEvent.Ended -> previous?.round?.let {
+                        Finale(fresh.last().id, previous.copy(round = it.closing(msg.events)))
+                    }
+                    else -> finale
+                },
             )
         }
     }
 }
+
+private fun ClientState.tableEvents(previous: RoomView?, next: RoomView, fresh: List<RoundEvent>): List<TableEvent> {
+    val mySeat = next.round?.mySeat ?: previous?.round?.mySeat ?: return emptyList()
+    val before = previous?.round
+    val payments = next.round?.payments ?: next.history.lastOrNull()?.payments.orEmpty()
+    val added = if (before == null) emptyList() else payments.drop(before.payments.size)
+    val paid = fresh.indexOfLast { it is RoundEvent.Won || it is RoundEvent.Ended }
+    val first = (events.lastOrNull()?.id ?: 0) + 1
+    return fresh.mapIndexed { i, event ->
+        TableEvent(first + i, mySeat, event, added.takeIf { i == paid && it.isNotEmpty() }?.net())
+    }
+}
+
+/** 四家净额，和为 0。 */
+fun List<Payment>.net(): List<Int> = List(SEATS) { seat ->
+    sumOf { if (it.to == seat) it.amount else 0 } - sumOf { if (it.from == seat) it.amount else 0 }
+}
+
+/** 把收尾事件补到上一份快照上，得到本局最后的桌面。 */
+internal fun RoundView.closing(events: List<RoundEvent>): RoundView = events.fold(this) { view, event ->
+    fun seats(seat: Int, change: (SeatView) -> SeatView) =
+        view.seats.map { if (it.seat == seat) change(it) else it }
+    when (event) {
+        is RoundEvent.Discarded -> view.copy(
+            seats = seats(event.seat) { it.copy(handCount = it.handCount - 1, discards = it.discards + event.tile) },
+            myHand = if (event.seat == mySeat) view.myHand - event.tile else view.myHand,
+            lastDiscard = event.tile, lastDiscardSeat = event.seat,
+        )
+        is RoundEvent.Won -> event.wins.fold(view) { current, win ->
+            // 被胡走的弃牌离开牌河，抢杠的牌本就不在牌河。
+            val taken = win.fromSeat != null && win.fromSeat == current.lastDiscardSeat && current.robTile == null
+            current.copy(
+                seats = current.seats.map {
+                    when {
+                        it.seat == win.seat -> it.copy(won = win)
+                        taken && it.seat == win.fromSeat -> it.copy(discards = it.discards.dropLast(1))
+                        else -> it
+                    }
+                },
+                lastDiscard = current.lastDiscard.takeUnless { taken },
+                lastDiscardSeat = current.lastDiscardSeat.takeUnless { taken },
+            )
+        }
+        is RoundEvent.Ended -> view.copy(phase = Phase.FINISHED, payments = event.result.payments, result = event.result)
+        else -> view
+    }
+}.copy(legal = emptyList(), waitingFor = emptyList(), myDrawn = null, robTile = null, robSeat = null)
 
 // 兼容未下发 match 的旧服务端，只有座位已释放时才回退到本地战绩。
 private fun RoomView.withFinalStandings(previous: RoomView?): RoomView {
