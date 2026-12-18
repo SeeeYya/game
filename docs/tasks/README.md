@@ -1,0 +1,19 @@
+# 任务卡与协作约定
+
+| 卡 | 内容 | 目录 | 分支 |
+| --- | --- | --- | --- |
+| [T1](T1-scoring.md) | 判胡、计番、查叫 | `rules/src/*/kotlin/mj/rules/scoring/` | `task/t1-scoring` |
+| [T2](T2-round.md) | 单局状态机、结算、庄家 | `rules/src/*/kotlin/mj/rules/game/` | `task/t2-round` |
+| [T3](T3-server.md) | Ktor 服务端、房间、持久化、机器人 | `server/` | `task/t3-server` |
+| [T4](T4-android.md) | 安卓客户端 | `android/` | `task/t4-android` |
+| [T5](T5-deploy.md) | 镜像、Compose、运维脚本、部署文档 | `deploy/`、`tools/`、`docs/deploy.md` | `task/t5-deploy` |
+
+## 约定
+
+1. 每张卡在自己的 git worktree 和分支上开发，只改上表中自己负责的目录。规则、协议以 README 第 3 节和第 5 节为准。
+2. 共享接口是 `rules/src/main/kotlin/mj/rules/api/` 和 `shared/src/main/kotlin/mj/shared/`。各卡按接口编程，不得修改其中已有的声明。确需修改时，在最终报告中写明原因和建议改法，由集成方统一调整。可以只新增、不改动已有内容的情况也要在报告中列出。
+3. 开始前执行 `source tools/env.sh`。构建用仓库内的 `./gradlew`，不要升级 Gradle、Kotlin、AGP 等版本。
+4. 测试数据统一用 `Tiles.parse` 简写：`w` 万、`s` 条、`p` 筒，`1z` 中、`2z` 发、`3z` 白。
+5. 本机内存紧张，跑 Gradle 时不要同时开多个守护进程，任务结束时执行 `./gradlew --stop`。
+6. 完成后在分支上提交（可多次提交，提交信息写清楚做了什么），工作区保持干净。最终报告写明：完成了哪些要求、测试命令与结果、未完成或暂定的处理、对共享接口的修改建议。
+7. 遇到 README 规则未覆盖的情形，按最合理的方式实现，集中写成常量或注释并在报告中列出，不要停下来等确认。
