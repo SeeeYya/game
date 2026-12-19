@@ -1,5 +1,7 @@
 https://github.com/calanay/beimi
 Commit: 5773bf2e19cd0bf9edabc4bfe67ce5d47371516f
+Files in client/version/chess/assets/resources/sounds/
+  deal.mp3 -> res/raw/sfx_draw.mp3
 Files in client/version/chess/assets/resources/sounds/nv/
   1.mp3 -> res/raw/voice_f_1.mp3
   2.mp3 -> res/raw/voice_f_2.mp3

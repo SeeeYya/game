@@ -35,15 +35,11 @@ internal fun ClientState.soundBatch(previous: SoundBatch?): SoundBatch? {
                     if (soundEnabled) add(DISCARD)
                     if (voiceEnabled) add(TableSound.report(event.tile))
                 }
-                is RoundEvent.Melded -> {
-                    val gang = event.meld.kind.isGang
-                    if (voiceEnabled) add(if (gang) CALL_GANG else CALL_PENG)
-                    else add(if (gang) GANG else PENG)
+                is RoundEvent.Melded -> if (voiceEnabled) {
+                    add(if (event.meld.kind.isGang) CALL_GANG else CALL_PENG)
                 }
-                is RoundEvent.Won -> when {
-                    !voiceEnabled -> add(HU)
-                    event.wins.all { it.fromSeat == null } -> add(CALL_ZIMO)
-                    else -> add(CALL_HU)
+                is RoundEvent.Won -> if (voiceEnabled) {
+                    add(if (event.wins.all { it.fromSeat == null }) CALL_ZIMO else CALL_HU)
                 }
                 else -> Unit
             }
@@ -104,19 +100,16 @@ internal class SoundTiming {
     private var afterDiscard = 0L
     private var afterShout = 0L
 
+    // 按目标发声时间排队，播放时再扣除录音开头的静音。
     fun schedule(sound: TableSound, now: Long): Long {
         val target = now + sound.kind.delayMillis
         return when (sound.kind) {
             SoundKind.DRAW -> target
             SoundKind.LANDING -> maxOf(target, afterShout).also { afterDiscard = it + SPACING_MILLIS }
             SoundKind.REPORT -> maxOf(target, afterShout + SPACING_MILLIS).also { afterDiscard = it + REPORT_MILLIS }
-            SoundKind.CALL, SoundKind.EFFECT -> {
+            SoundKind.CALL -> {
                 val at = maxOf(target, afterDiscard, afterShout)
-                afterShout = at + when {
-                    sound.kind == SoundKind.EFFECT -> SPACING_MILLIS
-                    sound == CALL_ZIMO -> ZIMO_MILLIS
-                    else -> CALL_MILLIS
-                }
+                afterShout = at + if (sound == CALL_ZIMO) ZIMO_MILLIS else CALL_MILLIS
                 at
             }
         }
@@ -131,6 +124,8 @@ private class TablePlayer(context: Context, voice: Voice) {
     private val loaded = mutableSetOf<Int>()
     private val timing = SoundTiming()
     private val discard = Any()
+    private var landingStream = 0
+    private var landingAt = 0L
 
     init {
         handler.post { runCatching { preload(context, voice) } }
@@ -151,17 +146,29 @@ private class TablePlayer(context: Context, voice: Voice) {
 
     fun play(sounds: List<TableSound>) {
         val now = SystemClock.uptimeMillis()
-        if (sounds.any { it.isDiscard }) handler.removeCallbacksAndMessages(discard)
+        if (sounds.any { it.isDiscard }) {
+            handler.removeCallbacksAndMessages(discard)
+            // 落牌录音可能已开始播放，但还在开头的静音段。
+            handler.post {
+                if (SystemClock.uptimeMillis() < landingAt) runCatching { pool?.stop(landingStream) }
+            }
+        }
         for (sound in sounds) {
-            val at = timing.schedule(sound, now)
+            val target = timing.schedule(sound, now)
             val token = if (sound.isDiscard) discard else null
-            handler.postAtTime({ playSample(sound) }, token, at)
+            handler.postAtTime({ playSample(sound) }, token, sound.kind.startAt(now, target))
         }
     }
 
     private fun playSample(sound: TableSound) {
         val sample = samples[sound] ?: return
-        if (sample in loaded) runCatching { pool?.play(sample, 1f, 1f, 1, 0, 1f) }
+        if (sample in loaded) runCatching {
+            val stream = pool?.play(sample, 1f, 1f, 1, 0, 1f) ?: return
+            if (sound == DISCARD && stream != 0) {
+                landingStream = stream
+                landingAt = SystemClock.uptimeMillis() + sound.kind.leadingSilenceMillis
+            }
+        }
     }
 
     fun close() {

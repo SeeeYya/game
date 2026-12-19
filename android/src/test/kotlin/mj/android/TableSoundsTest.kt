@@ -11,7 +11,6 @@ import mj.shared.ServerMsg
 
 class TableSoundsTest {
     private val room = Fixtures.playing(Fixtures.actions)
-    // 关闭语音时仍走原来的合成音效。
     private val state = Fixtures.state.copy(roomId = room.roomId, room = room, voiceEnabled = false)
     private val entered = assertNotNull(state.soundBatch(null))
     private val tile = Tiles.parse("9w").single()
@@ -26,7 +25,7 @@ class TableSoundsTest {
 
     private fun voiced(vararg events: RoundEvent) = queue(*events).copy(voiceEnabled = true)
 
-    @Test fun reportsEachSeatAndReplacesEffectsForAllMelds() {
+    @Test fun reportsEachSeatAndCallsAllMelds() {
         for (seat in 0 until SEATS) {
             val events = voiced(discard.copy(seat = seat))
             assertEquals(listOf(DISCARD, WAN9), events.soundBatch(entered)?.sounds)
@@ -47,7 +46,8 @@ class TableSoundsTest {
         val multiple = RoundEvent.Won(listOf(Fixtures.win, Fixtures.win.copy(seat = 3)))
         val events = voiced(zimo, allSelf, mixed, multiple, won)
         assertEquals(listOf(CALL_ZIMO, CALL_ZIMO, CALL_HU, CALL_HU, CALL_HU), events.soundBatch(entered)?.sounds)
-        assertEquals(listOf(HU), queue(zimo).soundBatch(entered)?.sounds)
+        assertEquals(emptyList(), queue(zimo).soundBatch(entered)?.sounds)
+        assertEquals(emptyList(), events.copy(voiceEnabled = false).soundBatch(entered)?.sounds)
     }
 
     @Test fun onlyLastReportSurvivesAndCallsKeepTheirOrder() {
@@ -74,6 +74,20 @@ class TableSoundsTest {
         assertTrue(timing.schedule(CALL_GANG, 10) >= pengAt + 500)
     }
 
+    @Test fun recordingsStartEarlyEnoughForLandingButNeverBeforeTheEvent() {
+        val timing = SoundTiming()
+        val now = 1000L
+        assertEquals(now, DRAW.kind.startAt(now, timing.schedule(DRAW, now)))
+        assertEquals(1091L, DISCARD.kind.startAt(now, timing.schedule(DISCARD, now)))
+        assertEquals(1400L, WAN9.kind.startAt(now, timing.schedule(WAN9, now)))
+
+        val pengAt = timing.schedule(CALL_PENG, now)
+        val landing = timing.schedule(DISCARD, now)
+        assertEquals(pengAt + 550, landing)
+        assertEquals(landing - 229, DISCARD.kind.startAt(now, landing))
+        assertEquals(landing + 80, timing.schedule(FA, now))
+    }
+
     @Test fun drawsUseTheEventSeatAndOnlyTheSoundSwitch() {
         val draws = (0 until SEATS).map { RoundEvent.Drew(it) }
         val events = voiced(*draws.toTypedArray())
@@ -81,8 +95,9 @@ class TableSoundsTest {
         assertEquals(emptyList(), events.copy(soundEnabled = false).soundBatch(entered)?.sounds)
         val afterGang = queue(gang, RoundEvent.Drew(1), RoundEvent.Drew(2))
         val mine = afterGang.copy(events = afterGang.events.map { it.copy(mySeat = 1) })
-        assertEquals(listOf(GANG, DRAW), mine.soundBatch(entered)?.sounds)
-        assertEquals(listOf(GANG), afterGang.soundBatch(entered)?.sounds)
+        assertEquals(listOf(DRAW), mine.soundBatch(entered)?.sounds)
+        assertEquals(emptyList(), afterGang.soundBatch(entered)?.sounds)
+        assertEquals(listOf(CALL_GANG, DRAW), mine.copy(voiceEnabled = true).soundBatch(entered)?.sounds)
     }
 
     @Test fun vibratesOnlyOnANewDecisionWithAnAction() {
@@ -123,16 +138,15 @@ class TableSoundsTest {
         assertTrue(restored.reduce(ServerMsg.RoomUpdate(next), 102).shouldVibrate(restored))
     }
 
-    @Test fun allSeatsAndMeldKinds() {
+    @Test fun discardsPlayButMeldsAndWinsAreSilentWithVoiceOff() {
         for (seat in 0 until SEATS) {
             assertEquals(listOf(DISCARD), queue(discard.copy(seat = seat)).soundBatch(entered)?.sounds)
         }
         for (kind in MeldKind.entries) {
             val event = RoundEvent.Melded(1, Meld(kind, tile, if (kind == MeldKind.AN_GANG) null else 0))
-            val sound = if (kind == MeldKind.PENG) PENG else GANG
-            assertEquals(listOf(sound), queue(event).soundBatch(entered)?.sounds)
+            assertEquals(emptyList(), queue(event).soundBatch(entered)?.sounds)
         }
-        assertEquals(listOf(HU), queue(won).soundBatch(entered)?.sounds)
+        assertEquals(emptyList(), queue(won).soundBatch(entered)?.sounds)
     }
 
     @Test fun silentEventsStillAdvanceTheCursor() {
@@ -144,21 +158,25 @@ class TableSoundsTest {
     @Test fun oneSoundPerWinEvenWithSeveralWinners() {
         val multiple = RoundEvent.Won(listOf(Fixtures.win, Fixtures.win.copy(seat = 3)))
         val events = queue(multiple, RoundEvent.Ended(Fixtures.result))
-        assertEquals(listOf(HU), events.soundBatch(entered)?.sounds)
+        assertEquals(emptyList(), events.soundBatch(entered)?.sounds)
+        assertEquals(listOf(CALL_HU), events.copy(voiceEnabled = true).soundBatch(entered)?.sounds)
     }
 
     @Test fun skipsOldIdsEvenWhenTheQueueRollsOver() {
         val first = queue(discard, peng)
         val batch = assertNotNull(first.soundBatch(entered))
-        assertEquals(listOf(DISCARD, PENG), batch.sounds)
+        assertEquals(listOf(DISCARD), batch.sounds)
+        assertEquals(2L, batch.seen)
         assertEquals(emptyList(), first.soundBatch(batch)?.sounds)
-        val next = state.copy(events = listOf(TableEvent(2, 0, peng), TableEvent(3, 0, peng)))
-        assertEquals(listOf(PENG), next.soundBatch(batch)?.sounds)
+        val next = state.copy(voiceEnabled = true, events = listOf(TableEvent(2, 0, peng), TableEvent(3, 0, peng)))
+        assertEquals(listOf(CALL_PENG), next.soundBatch(batch)?.sounds)
     }
 
     @Test fun onlyTheLastDiscardSurvivesInItsOriginalPosition() {
         val events = queue(discard, peng, discard, gang, RoundEvent.Drew(1), discard, won)
-        assertEquals(listOf(PENG, GANG, DISCARD, HU), events.soundBatch(entered)?.sounds)
+        assertEquals(listOf(DISCARD), events.soundBatch(entered)?.sounds)
+        assertEquals(listOf(CALL_PENG, CALL_GANG, DISCARD, WAN9, CALL_HU),
+            events.copy(voiceEnabled = true).soundBatch(entered)?.sounds)
     }
 
     @Test fun rapidDiscardsKeepTheLastLandingTimeAndShoutsFollowInOrder() {
@@ -166,11 +184,12 @@ class TableSoundsTest {
         assertEquals(320L, timing.schedule(DISCARD, 0))
         assertEquals(330L, timing.schedule(DISCARD, 10))
         assertEquals(340L, timing.schedule(DISCARD, 20))
-        val pengAt = timing.schedule(PENG, 20)
-        val gangAt = timing.schedule(GANG, 20)
+        val pengAt = timing.schedule(CALL_PENG, 20)
+        val gangAt = timing.schedule(CALL_GANG, 20)
         assertTrue(340L < pengAt && pengAt < gangAt)
-        assertTrue(gangAt < timing.schedule(HU, 20))
-        assertEquals(1260L, timing.schedule(HU, 1000))
+        assertTrue(gangAt < timing.schedule(CALL_HU, 20))
+        assertEquals(2070L, timing.schedule(CALL_HU, 1000))
+        assertEquals(1260L, SoundTiming().schedule(CALL_HU, 1000))
     }
 
     @Test fun enteringOrReconnectingSkipsTheSnapshot() {
@@ -184,7 +203,7 @@ class TableSoundsTest {
         assertNull(restore.soundBatch(entered))
         val restored = restore.reduce(ServerMsg.RoomUpdate(room), 102)
         assertEquals(baseline, restored.soundBatch(null))
-        assertEquals(listOf(HU), queue(discard, peng, won).soundBatch(baseline)?.sounds)
+        assertEquals(listOf(CALL_HU), voiced(discard, peng, won).soundBatch(baseline)?.sounds)
     }
 
     @Test fun mutedEventsAreNotReplayedWhenEnabled() {
