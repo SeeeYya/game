@@ -11,6 +11,8 @@
 | [T7](T7-history-android.md) | 战绩界面、牌组显示、抢杠提示 | `android/` | `task/t7-history-android` |
 | [T8](T8-review-fixes.md) | 代码审查修复 | T8a：`server/`、`rules/.../game/`；T8b：`android/` | `task/t8a-fixes-server`、`task/t8b-fixes-android` |
 | [T9](T9-m5-prep.md) | M5 准备：生产部署脚本、内存压测；正式包、网络诊断 | T9a：`deploy/`、`tools/`、`server/`；T9b：`android/` | `task/t9a-deploy-prod`、`task/t9b-android-release` |
+| T10 | 牌桌界面与动画重做（集成方直接完成，无任务卡） | `android/` | `task/t10-table-ui` |
+| [T11](T11-sound.md) | 出牌、碰、杠、胡音效与开关 | `android/`、`tools/sounds/` | `task/t11-sound` |
 
 ## 约定
 

@@ -10,11 +10,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import mj.android.R
+import mj.rules.api.Suit
 
 val Ink = Color(0xff123b35)
 val Jade = Color(0xff116955)
@@ -27,6 +31,17 @@ val Red = Color(0xffbb4936)
 val Line = Color.White.copy(alpha = .14f)
 val Panel = Dark.copy(alpha = .83f)
 val Corners = RoundedCornerShape(14.dp)
+
+/** 毛笔字，只含牌桌特效与操作按钮用到的字，增加用字时需重新裁剪 brush.ttf。 */
+val BrushFont = FontFamily(Font(R.font.brush))
+
+val Suit.tint: Color
+    get() = when (this) {
+        Suit.WAN -> Color(0xffc2402f)
+        Suit.TIAO -> Color(0xff1f9a5f)
+        Suit.TONG -> Color(0xff2b6cb8)
+        Suit.HONOR -> Gold
+    }
 
 @Composable
 fun Label(

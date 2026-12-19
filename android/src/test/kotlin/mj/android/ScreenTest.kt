@@ -1,20 +1,37 @@
 package mj.android
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Handler
 import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import mj.android.net.ClientState
 import mj.android.net.MatchHistory
 import mj.android.net.NetworkDiagnostics
 import mj.android.ui.GameApp
 import mj.android.ui.Settings
 import mj.android.ui.SettingsPage
+import mj.android.net.reduce
+import mj.rules.api.*
 import mj.shared.RoomStatus
 import mj.shared.RoomView
+import mj.shared.ServerMsg
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -22,6 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w840dp-h400dp-land-xhdpi")
@@ -55,24 +73,104 @@ class ScreenTest {
     @Test fun robbing() = room("rob-kong", Fixtures.playing(Fixtures.robbing))
     @Test fun melds() = room("melds", Fixtures.playing(Fixtures.melds))
 
+    /** 动画定格：先显示 before，再切到 after，截取之后各时刻的画面。 */
+    @Test fun animations() {
+        val before = Fixtures.state.copy(roomId = Fixtures.room.roomId, room = Fixtures.playing(Fixtures.other.copy(
+            seats = Fixtures.actions.seats.map { if (it.seat == 3) it.copy(discards = it.discards.dropLast(1)) else it })))
+        fun next(round: RoundView, vararg events: RoundEvent, status: RoomStatus = RoomStatus.PLAYING) = before.reduce(
+            ServerMsg.RoomUpdate(Fixtures.playing(round).copy(version = 18, status = status), events.toList()), 1)
+        val tile = Tiles.parse("1w").single()
+        animate("fly", before, next(Fixtures.actions, RoundEvent.Discarded(3, tile)), 60, 140, 320)
+        val meld = Meld(MeldKind.PENG, Tiles.parse("9w").single(), 2)
+        animate("peng", before, next(Fixtures.other.copy(seats = Fixtures.other.seats.map {
+            if (it.seat == 1) it.copy(handCount = 8, melds = it.melds + meld) else it
+        }), RoundEvent.Melded(1, meld)), 120, 400)
+        val win = Fixtures.win.copy(seat = 0, tile = tile, fromSeat = null)
+        val second = Fixtures.win.copy(fromSeat = 2)
+        animate("hu", before, next(Fixtures.other.copy(payments = (1..3).map { Payment(it, 0, 15, "自摸") }), RoundEvent.Won(listOf(win))), 150, 900)
+        animate("double-hu", before, next(Fixtures.other.copy(payments = listOf(Payment(2, 1, 15, ""), Payment(2, 3, 15, ""))),
+            RoundEvent.Won(listOf(second, second.copy(seat = 3)))), 900)
+        val ended = before.reduce(ServerMsg.RoomUpdate(Fixtures.settlement.copy(version = 18),
+            listOf(RoundEvent.Won(listOf(second)), RoundEvent.Ended(Fixtures.result))), 1)
+        animate("finale", before, ended, 900, 3000)
+    }
+
+    private fun animate(name: String, before: ClientState, after: ClientState, vararg frames: Long) {
+        var state by mutableStateOf(before)
+        show({ state }) {
+            settle(SETTLE)
+            state = after
+            var now = 0L
+            for (frame in frames) {
+                settle(frame - now)
+                now = frame
+                save("build/animations/$name-$frame.png")
+            }
+        }
+    }
+
+    /**
+     * 用独立的 Recomposer 和手动帧时钟驱动界面。牌桌有循环动画，交给系统时钟会永远等不到空闲，
+     * 且 Compose 的全局帧调度器绑定首个用例的 Choreographer，之后的用例会停在首帧。
+     */
+    private fun show(state: () -> ClientState, extra: @Composable () -> Unit = {}, check: Stage.() -> Unit) {
+        val clock = BroadcastFrameClock()
+        val context = Handler(Looper.getMainLooper()).asCoroutineDispatcher() + clock
+        val recomposer = Recomposer(context)
+        val scope = CoroutineScope(context)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+            controller.get().setContent(recomposer) {
+                GameApp(state(), {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
+                extra()
+            }
+            Stage(controller.get(), clock).check()
+        }
+        recomposer.cancel()
+        scope.cancel()
+    }
+
+    private class Stage(val activity: ComponentActivity, private val clock: BroadcastFrameClock) {
+        private var now = 0L
+
+        fun settle(millis: Long) {
+            val end = now + millis
+            while (now < end) {
+                now = minOf(now + FRAME, end)
+                Snapshot.sendApplyNotifications()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME))
+                clock.sendFrame(now * 1_000_000)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+
+        // 对 View 截图的接口会等待界面空闲，这里直接绘制到位图。
+        fun save(path: String) {
+            val view = activity.findViewById<View>(android.R.id.content)
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            bitmap.captureRoboImage(path)
+        }
+    }
+
+    @Test fun crowded() = room("crowded", Fixtures.playing(Fixtures.crowded))
+
     private fun room(name: String, room: RoomView) =
         capture(name, Fixtures.state.copy(roomId = room.roomId, room = room))
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun capture(name: String, state: ClientState, settings: SettingsPage? = null) {
-        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            activity.setContent {
-                GameApp(state, {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
-                if (settings != null) {
-                    // 使用固定示例版本，避免每次提交改变截图。
-                    Settings(state, settings, {}, {}, version = "0.1.24+0b22ff0")
-                }
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            val path = "screenshots/$name.png"
-            if (settings == null) activity.findViewById<View>(android.R.id.content).captureRoboImage(path)
-            else captureScreenRoboImage(path)
-        }
+    private fun capture(name: String, state: ClientState, settings: SettingsPage? = null) = show({ state }, {
+        // 使用固定示例版本，避免每次提交改变截图。
+        if (settings != null) Settings(state, settings, {}, {}, version = "0.1.24+0b22ff0")
+    }) {
+        settle(SETTLE)
+        val path = "screenshots/$name.png"
+        if (settings == null) save(path) else captureScreenRoboImage(path)
+    }
+
+    private companion object {
+        /** 入场动画全部播完所需的毫秒数。 */
+        const val SETTLE = 1600L
+        const val FRAME = 16L
     }
 }
