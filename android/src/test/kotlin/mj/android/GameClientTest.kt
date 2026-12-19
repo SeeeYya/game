@@ -8,6 +8,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
+import mj.android.data.Prefs
 import mj.android.net.Connection
 import mj.android.net.GameClient
 import mj.android.net.PENDING_TIMEOUT_MILLIS
@@ -118,6 +119,23 @@ class GameClientTest {
         assertEquals("GET", request.method)
         assertEquals(path, request.path)
         assertEquals("Bearer ${auth.token}", request.getHeader("Authorization"))
+    }
+
+    @Test fun soundDefaultsOnAndSurvivesLogoutAndRestart() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            assertTrue(client.state.value.soundEnabled)
+            client.setSoundEnabled(false)
+            assertFalse(client.state.value.soundEnabled)
+            client.logout()
+            assertFalse(client.state.value.soundEnabled)
+        }
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            assertFalse(client.state.value.soundEnabled)
+            client.setSoundEnabled(true)
+            assertTrue(Prefs(activity.get()).soundEnabled)
+        }
     }
 
     @Test fun loadsMatchesAndDetailsAndReturnsToTheSameList() = withLobby { server, client ->

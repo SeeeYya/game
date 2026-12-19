@@ -5,11 +5,15 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -28,6 +32,7 @@ internal fun Settings(
     page: SettingsPage,
     logout: (String) -> Unit,
     onPage: (SettingsPage?) -> Unit,
+    setSoundEnabled: (Boolean) -> Unit,
     version: String = BuildConfig.VERSION_NAME,
 ) {
     var address by remember(state.server) { mutableStateOf(state.server) }
@@ -51,6 +56,17 @@ internal fun Settings(
                 NetworkPanel(state, version)
             } else {
                 Field("服务器地址", address, { address = it }, keyboard = KeyboardType.Uri)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(state.soundEnabled, role = Role.Switch, onValueChange = setSoundEnabled),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Label("音效", 15, Ink, true, Modifier.weight(1f))
+                    Switch(state.soundEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+                        checkedThumbColor = Paper, checkedTrackColor = Jade,
+                        uncheckedThumbColor = Ink, uncheckedTrackColor = Mist, uncheckedBorderColor = Jade,
+                    ))
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Pill("网络诊断", fill = Jade, ink = Paper) { onPage(SettingsPage.DIAGNOSTICS) }
                     Spacer(Modifier.weight(1f))

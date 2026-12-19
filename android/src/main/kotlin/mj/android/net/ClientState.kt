@@ -45,6 +45,7 @@ data class ClientState(
     val diagnostics: NetworkDiagnostics = NetworkDiagnostics(),
     val events: List<TableEvent> = emptyList(),
     val finale: Finale? = null,
+    val soundEnabled: Boolean = true,
 )
 
 /** 出牌发出后等待 ActionResult 的最长时间，超时后清除待确认状态，允许重新操作。 */

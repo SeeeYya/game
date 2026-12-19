@@ -34,6 +34,7 @@ fun GameApp(
     dismiss: () -> Unit,
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
+    setSoundEnabled: (Boolean) -> Unit,
 ) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
@@ -44,7 +45,7 @@ fun GameApp(
                 Box(Modifier.fillMaxSize()) {
                     if (state.room?.status != RoomStatus.PLAYING) Landscape()
                     if (state.player == null) Login(state, login, restore)
-                    else Home(state, send, play, logout, showHistory, backFromHistory)
+                    else Home(state, send, play, logout, showHistory, backFromHistory, setSoundEnabled)
                     state.notice?.let { message ->
                         LaunchedEffect(message) {
                             delay(4200)
@@ -68,6 +69,7 @@ private fun Home(
     logout: (String) -> Unit,
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
+    setSoundEnabled: (Boolean) -> Unit,
 ) {
     // 进入界面前已有的终局画面视为播过，避免重建界面时重放。
     var played by remember { mutableLongStateOf(state.finale?.id ?: 0) }
@@ -157,7 +159,7 @@ private fun Home(
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { played = finale.id })
         }
     }
-    settings?.let { Settings(state, it, logout, onPage = { page -> settings = page }) }
+    settings?.let { Settings(state, it, logout, { page -> settings = page }, setSoundEnabled) }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
 }
 
