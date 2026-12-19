@@ -9,6 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
 import mj.android.data.Prefs
+import mj.android.data.Voice
 import mj.android.net.Connection
 import mj.android.net.GameClient
 import mj.android.net.PENDING_TIMEOUT_MILLIS
@@ -135,6 +136,39 @@ class GameClientTest {
             assertFalse(client.state.value.soundEnabled)
             client.setSoundEnabled(true)
             assertTrue(Prefs(activity.get()).soundEnabled)
+        }
+    }
+
+    @Test fun voiceAndVibrationSurviveLogoutAndRestart() {
+        fun checkSettings(client: GameClient) {
+            assertFalse(client.state.value.voiceEnabled)
+            assertEquals(Voice.MALE, client.state.value.voice)
+            assertFalse(client.state.value.vibrationEnabled)
+            assertTrue(client.state.value.soundEnabled)
+        }
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            assertTrue(client.state.value.voiceEnabled)
+            assertEquals(Voice.FEMALE, client.state.value.voice)
+            assertTrue(client.state.value.vibrationEnabled)
+            client.setVoice(Voice.MALE)
+            client.setVoiceEnabled(false)
+            client.setVibrationEnabled(false)
+            checkSettings(client)
+            client.logout()
+            checkSettings(client)
+        }
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            checkSettings(client)
+            client.setVoiceEnabled(true)
+            assertEquals(Voice.MALE, client.state.value.voice)
+            client.setVoice(Voice.FEMALE)
+            client.setVibrationEnabled(true)
+            val prefs = Prefs(activity.get())
+            assertTrue(prefs.voiceEnabled)
+            assertEquals(Voice.FEMALE, prefs.voice)
+            assertTrue(prefs.vibrationEnabled)
         }
     }
 

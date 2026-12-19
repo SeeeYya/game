@@ -25,6 +25,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import mj.android.data.Prefs
+import mj.android.data.Voice
 import mj.rules.api.Action
 import mj.shared.*
 import java.net.URI
@@ -52,7 +53,12 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             requestTimeoutMillis = 15_000
         }
     }
-    private val mutable = MutableStateFlow(ClientState(prefs.server, soundEnabled = prefs.soundEnabled))
+    private fun initialState(server: String, connection: Connection) = ClientState(
+        server, connection, soundEnabled = prefs.soundEnabled, voiceEnabled = prefs.voiceEnabled,
+        voice = prefs.voice, vibrationEnabled = prefs.vibrationEnabled,
+    )
+
+    private val mutable = MutableStateFlow(initialState(prefs.server, Connection.OFFLINE))
     val state = mutable.asStateFlow()
     private var session: Job? = null
     private var historyRequest: Job? = null
@@ -119,11 +125,25 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         mutable.update { it.copy(soundEnabled = enabled) }
     }
 
-    // 诊断覆盖本次启动，退出登录只中止当前重连计时，保留采样、历史与音效设置。
+    fun setVoiceEnabled(enabled: Boolean) {
+        prefs.voiceEnabled = enabled
+        mutable.update { it.copy(voiceEnabled = enabled) }
+    }
+
+    fun setVoice(voice: Voice) {
+        prefs.voice = voice
+        mutable.update { it.copy(voice = voice) }
+    }
+
+    fun setVibrationEnabled(enabled: Boolean) {
+        prefs.vibrationEnabled = enabled
+        mutable.update { it.copy(vibrationEnabled = enabled) }
+    }
+
+    // 诊断覆盖本次启动，退出登录只中止当前重连计时，保留采样、历史与本机设置。
     private fun resetSession(server: String, connection: Connection) {
         mutable.update {
-            ClientState(server, connection, diagnostics = it.diagnostics.copy(disconnectedAt = null),
-                soundEnabled = it.soundEnabled)
+            initialState(server, connection).copy(diagnostics = it.diagnostics.copy(disconnectedAt = null))
         }
     }
 

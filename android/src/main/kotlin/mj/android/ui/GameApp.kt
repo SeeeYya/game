@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import mj.android.data.Voice
 import mj.android.net.ClientState
 import mj.android.net.Connection
 import mj.android.net.name
@@ -35,6 +36,9 @@ fun GameApp(
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
+    setVoiceEnabled: (Boolean) -> Unit,
+    setVoice: (Voice) -> Unit,
+    setVibrationEnabled: (Boolean) -> Unit,
 ) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
@@ -45,7 +49,8 @@ fun GameApp(
                 Box(Modifier.fillMaxSize()) {
                     if (state.room?.status != RoomStatus.PLAYING) Landscape()
                     if (state.player == null) Login(state, login, restore)
-                    else Home(state, send, play, logout, showHistory, backFromHistory, setSoundEnabled)
+                    else Home(state, send, play, logout, showHistory, backFromHistory,
+                        setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
                     state.notice?.let { message ->
                         LaunchedEffect(message) {
                             delay(4200)
@@ -70,6 +75,9 @@ private fun Home(
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
+    setVoiceEnabled: (Boolean) -> Unit,
+    setVoice: (Voice) -> Unit,
+    setVibrationEnabled: (Boolean) -> Unit,
 ) {
     // 进入界面前已有的终局画面视为播过，避免重建界面时重放。
     var played by remember { mutableLongStateOf(state.finale?.id ?: 0) }
@@ -159,7 +167,10 @@ private fun Home(
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { played = finale.id })
         }
     }
-    settings?.let { Settings(state, it, logout, { page -> settings = page }, setSoundEnabled) }
+    settings?.let {
+        Settings(state, it, logout, { page -> settings = page },
+            setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
+    }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
 }
 

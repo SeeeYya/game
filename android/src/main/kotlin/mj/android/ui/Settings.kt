@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
@@ -12,6 +14,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -21,6 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import mj.android.BuildConfig
+import mj.android.data.Voice
 import mj.android.net.ClientState
 import mj.android.net.summarizePings
 
@@ -33,6 +38,9 @@ internal fun Settings(
     logout: (String) -> Unit,
     onPage: (SettingsPage?) -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
+    setVoiceEnabled: (Boolean) -> Unit,
+    setVoice: (Voice) -> Unit,
+    setVibrationEnabled: (Boolean) -> Unit,
     version: String = BuildConfig.VERSION_NAME,
 ) {
     var address by remember(state.server) { mutableStateOf(state.server) }
@@ -43,7 +51,7 @@ internal fun Settings(
         Column(
             Modifier.padding(12.dp).width(if (diagnostics) 540.dp else 420.dp)
                 .background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp, 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (diagnostics) 12.dp else 5.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label(if (diagnostics) "网络诊断" else "设置", 21, Ink, true)
@@ -56,16 +64,11 @@ internal fun Settings(
                 NetworkPanel(state, version)
             } else {
                 Field("服务器地址", address, { address = it }, keyboard = KeyboardType.Uri)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .toggleable(state.soundEnabled, role = Role.Switch, onValueChange = setSoundEnabled),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Label("音效", 15, Ink, true, Modifier.weight(1f))
-                    Switch(state.soundEnabled, onCheckedChange = null, colors = SwitchDefaults.colors(
-                        checkedThumbColor = Paper, checkedTrackColor = Jade,
-                        uncheckedThumbColor = Ink, uncheckedTrackColor = Mist, uncheckedBorderColor = Jade,
-                    ))
+                Column {
+                    SettingSwitch("音效", state.soundEnabled, setSoundEnabled)
+                    SettingSwitch("语音", state.voiceEnabled, setVoiceEnabled)
+                    VoiceChoice(state.voice, state.voiceEnabled, setVoice)
+                    SettingSwitch("震动", state.vibrationEnabled, setVibrationEnabled)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Pill("网络诊断", fill = Jade, ink = Paper) { onPage(SettingsPage.DIAGNOSTICS) }
@@ -74,6 +77,41 @@ internal fun Settings(
                         onPage(null)
                         logout(address)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label(title, 15, Ink, true, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null, colors = SwitchDefaults.colors(
+            checkedThumbColor = Paper, checkedTrackColor = Jade,
+            uncheckedThumbColor = Ink, uncheckedTrackColor = Mist, uncheckedBorderColor = Jade,
+        ))
+    }
+}
+
+@Composable
+private fun VoiceChoice(voice: Voice, enabled: Boolean, choose: (Voice) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else .4f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label("语音声音", 15, Ink, true, Modifier.weight(1f))
+        Row(Modifier.selectableGroup().clip(Corners).background(Mist)) {
+            for (option in Voice.entries) {
+                val selected = voice == option
+                Box(Modifier.background(if (selected) Jade else Mist)
+                    .selectable(selected, enabled, Role.RadioButton) { choose(option) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Label(option.label, 15, if (selected) Paper else Ink, true)
                 }
             }
         }

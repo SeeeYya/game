@@ -13,6 +13,7 @@
 | [T9](T9-m5-prep.md) | M5 准备：生产部署脚本、内存压测；正式包、网络诊断 | T9a：`deploy/`、`tools/`、`server/`；T9b：`android/` | `task/t9a-deploy-prod`、`task/t9b-android-release` |
 | T10 | 牌桌界面与动画重做（集成方直接完成，无任务卡） | `android/` | `task/t10-table-ui` |
 | [T11](T11-sound.md) | 出牌、碰、杠、胡音效与开关 | `android/`、`tools/sounds/` | `task/t11-sound` |
+| [T12](T12-voice.md) | 喊牌、报牌语音，摸牌声，震动 | `android/`、`tools/sounds/` | `task/t12-voice` |
 
 ## 约定
 

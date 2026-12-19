@@ -1,5 +1,6 @@
 package mj.android.net
 
+import mj.android.data.Voice
 import mj.rules.api.*
 import mj.shared.*
 
@@ -42,10 +43,15 @@ data class ClientState(
     val history: MatchHistory? = null,
     /** 收到 Welcome 后为 true：下一条 RoomUpdate 无论版本号大小都作为新基线（服务端可能已回退）。 */
     val resync: Boolean = false,
+    /** 状态流可能合并 Welcome 和恢复快照，保留连接序号供牌桌跳过旧提示。 */
+    val connectionId: Long = 0,
     val diagnostics: NetworkDiagnostics = NetworkDiagnostics(),
     val events: List<TableEvent> = emptyList(),
     val finale: Finale? = null,
     val soundEnabled: Boolean = true,
+    val voiceEnabled: Boolean = true,
+    val voice: Voice = Voice.FEMALE,
+    val vibrationEnabled: Boolean = true,
 )
 
 /** 出牌发出后等待 ActionResult 的最长时间，超时后清除待确认状态，允许重新操作。 */
@@ -99,6 +105,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
             history = history.takeIf { msg.roomId == null },
             pending = pending?.takeIf { sameRoom && !it.resent }?.copy(resent = true),
             resync = true,
+            connectionId = connectionId + 1,
         )
     }
     is ServerMsg.Lobby -> copy(lobby = msg.lobby)
