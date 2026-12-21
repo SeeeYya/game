@@ -135,6 +135,7 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
                 history = null,
                 pending = pending?.takeIf { roomId == next.roomId && it.matches(next) },
                 resync = false,
+                notice = previous?.let { extendNotice(it, next) } ?: notice,
                 events = (events + fresh).takeLast(MAX_TABLE_EVENTS),
                 finale = when {
                     next.round != null -> null
@@ -146,6 +147,12 @@ fun ClientState.reduce(msg: ServerMsg, now: Long): ClientState = when (msg) {
             )
         }
     }
+}
+
+private fun extendNotice(previous: RoomView, next: RoomView): String? = when {
+    next.totalRounds > previous.totalRounds -> "对局已延长至 ${next.totalRounds} 局"
+    previous.extend != null && next.extend == null && next.match?.dissolved != true -> "延长投票未通过"
+    else -> null
 }
 
 private fun ClientState.tableEvents(previous: RoomView?, next: RoomView, fresh: List<RoundEvent>): List<TableEvent> {

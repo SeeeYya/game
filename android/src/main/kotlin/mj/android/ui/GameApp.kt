@@ -92,7 +92,9 @@ private fun Home(
     val archive = state.history
     var settings by remember { mutableStateOf<SettingsPage?>(null) }
     var roundHistory by remember(state.roomId, room?.status) { mutableStateOf(false) }
-    var vote by remember(state.roomId, room?.dissolve) { mutableStateOf(room?.dissolve != null) }
+    // 有投票待本人表态时弹出。已表态者可从标题栏查看进度，投票结束时自动关闭。
+    val awaiting = room?.awaitsMyVote() == true
+    var vote by remember(state.roomId, awaiting, room?.dissolve == null, room?.extend == null) { mutableStateOf(awaiting) }
     val finished = room?.status == RoomStatus.FINISHED
     val settling = room?.status == RoomStatus.BETWEEN_ROUNDS || finished
     BackHandler(roundHistory) { roundHistory = false }
@@ -138,7 +140,7 @@ private fun Home(
                     if (roundHistory) Link("返回", Gold) { roundHistory = false }
                     else if (!settling && (room.history.isNotEmpty() || room.round != null)) Link("战绩") { roundHistory = true }
                     if (!finished && room.status != RoomStatus.WAITING) {
-                        Link(if (room.dissolve == null) "解散" else "投票中", Gold) { vote = true }
+                        Link(if (room.dissolve == null && room.extend == null) "投票" else "投票中", Gold) { vote = true }
                     }
                     if (!finished && room.status != RoomStatus.PLAYING) {
                         Link("离座") { send(ClientMsg.LeaveRoom) }
@@ -184,34 +186,62 @@ fun ConnectionLabel(state: ClientState, compact: Boolean = false) {
     }
 }
 
+/** 解散投票优先展示，未决的延长投票随后。 */
+private fun RoomView.votes(): List<Boolean?>? = dissolve?.votes ?: extend?.votes
+
+private fun RoomView.awaitsMyVote() = votes()?.let { votes -> mySeat?.let { votes[it] } == null } == true
+
 @Composable
 private fun Vote(room: RoomView, send: (ClientMsg) -> Unit, close: () -> Unit) {
+    val cast = { msg: ClientMsg ->
+        send(msg)
+        close()
+    }
+    val dissolve = room.dissolve
+    val extend = room.extend
     Dialog(close) {
         Column(Modifier.background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val vote = room.dissolve
-            Label(if (vote == null) "发起解散投票？" else "${room.name(vote.requestedBy)} 申请解散", 19, Ink, true)
-            vote?.votes?.forEachIndexed { seat, answer ->
-                val status = when (answer) {
-                    true -> "同意"
-                    false -> "反对"
-                    null -> if (room.seats[seat]?.online == true) "待表态" else "离线"
+            when {
+                dissolve != null -> Ballot(room, "${room.name(dissolve.requestedBy)} 申请解散", dissolve.votes, close) {
+                    cast(ClientMsg.VoteDissolve(it))
                 }
-                Label("${room.name(seat)}   $status", color = Ink)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Link("关闭", Ink, close)
-                if (vote == null || room.mySeat?.let { vote.votes[it] } == null) {
-                    if (vote != null) Pill("反对", fill = Red, ink = Paper) {
-                        send(ClientMsg.VoteDissolve(false))
-                        close()
+                extend != null -> Ballot(room, "${room.name(extend.requestedBy)} 申请延长 ${extend.rounds} 局", extend.votes, close) {
+                    cast(ClientMsg.VoteExtend(extend.rounds, it))
+                }
+                else -> {
+                    Label("发起投票", 19, Ink, true)
+                    Label("共 ${room.totalRounds} 局，在线玩家全部同意后生效", 13, Ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        EXTEND_OPTIONS.forEach { rounds ->
+                            Pill("延长 $rounds 局", fill = Jade, ink = Paper) { cast(ClientMsg.VoteExtend(rounds, true)) }
+                        }
+                        Pill("解散房间", fill = Red, ink = Paper) { cast(ClientMsg.VoteDissolve(true)) }
                     }
-                    Pill(if (vote == null) "发起投票" else "同意", fill = Jade, ink = Paper) {
-                        send(ClientMsg.VoteDissolve(true))
-                        close()
-                    }
+                    Link("关闭", Ink, close)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Ballot(room: RoomView, title: String, votes: List<Boolean?>, close: () -> Unit, answer: (Boolean) -> Unit) {
+    Label(title, 19, Ink, true)
+    votes.forEachIndexed { seat, vote ->
+        val status = when {
+            vote == true -> "同意"
+            vote == false -> "反对"
+            room.seats[seat]?.player?.isBot == true -> "无需表态"
+            room.seats[seat]?.online == true -> "待表态"
+            else -> "离线"
+        }
+        Label("${room.name(seat)}   $status", color = Ink)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Link("关闭", Ink, close)
+        val voted = room.mySeat?.let { votes[it] } != null
+        Pill(if (voted) "撤销投票" else "反对", fill = Red, ink = Paper) { answer(false) }
+        if (!voted) Pill("同意", fill = Jade, ink = Paper) { answer(true) }
     }
 }

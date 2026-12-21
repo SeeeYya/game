@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.ceil
 import mj.android.net.name
 import mj.android.net.net
@@ -80,6 +81,8 @@ private val RIVER_WIDTH = 120.dp
 private val CENTER_WIDTH = 238.dp
 private const val RIVER_TILE = 22f
 private const val RIVER_GAP = 1f
+/** 手牌向上拖过这段距离后松手即出牌，牌已基本离开手牌行。 */
+private val DISCARD_LINE = 52.dp
 
 @Composable
 fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, Action) -> Unit) {
@@ -487,6 +490,10 @@ private fun Glow(tint: Color, size: Dp) {
 @Composable
 private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: Launches, act: (Action) -> Unit) {
     var selected by remember(round.roundNo, round.decisionId, round.myHand) { mutableIntStateOf(-1) }
+    val line = with(LocalDensity.current) { DISCARD_LINE.toPx() }
+    // 手牌或决策变化后重建，未完成的拖动随之作废。
+    val drag = remember(round.roundNo, round.decisionId, round.myHand, line) { HandDrag(line) }
+    drag.Settle(enabled)
     val tiles = round.handWithDrawnLast()
     val missing = tiles.any { it.suit == self.missingSuit }
     val drawn = round.myDrawn != null && round.myDrawn != round.addingTile(self)
@@ -507,19 +514,26 @@ private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: L
             val discard = Action.Discard(tile)
             val dim = missing && tile.suit != self.missingSuit
             val canDiscard = enabled && !dim && discard in round.legal
-            val raised by animateDpAsState(if (selected == index) 12.dp else 0.dp, spring(.55f, Spring.StiffnessMedium))
+            val dragged = drag.index == index
+            val raised by animateDpAsState(if (selected == index && !dragged) 12.dp else 0.dp, spring(.55f, Spring.StiffnessMedium))
             val place = remember { arrayOf(Offset.Zero) }
-            Box(Modifier.height(82.dp).launchPoint(place).drop {
+            val throwOut = {
+                selected = -1
+                launches[Position.BOTTOM] = place[0] + if (dragged) drag.offset else Offset.Zero
+                act(discard)
+            }
+            Box(Modifier.zIndex(if (dragged) 1f else 0f).height(82.dp).launchPoint(place).drop {
                 if (fresh && dealing.value == 1f) arrival.value
                 else (dealing.value * (tiles.size + 5) - index).div(5).coerceIn(0f, 1f)
-            }.clickable(enabled = canDiscard) {
-                if (selected == index) {
-                    selected = -1
-                    launches[Position.BOTTOM] = place[0]
-                    act(discard)
-                } else selected = index
+            }.dragOut(drag, index, canDiscard, throwOut).clickable(enabled = canDiscard) {
+                if (selected == index) throwOut() else selected = index
             }.padding(bottom = 4.dp), contentAlignment = Alignment.BottomCenter) {
-                TileFace(tile, 48.dp, Modifier.offset(y = -raised), dim, selected == index)
+                TileFace(tile, 48.dp, Modifier.offset(y = -raised).graphicsLayer {
+                    if (dragged) {
+                        translationX = drag.offset.x
+                        translationY = drag.offset.y
+                    }
+                }, dim, if (dragged) drag.armed else selected == index)
             }
         }
     }

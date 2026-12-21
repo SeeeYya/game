@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,9 +31,11 @@ import mj.android.ui.Settings
 import mj.android.ui.SettingsPage
 import mj.android.net.reduce
 import mj.rules.api.*
+import mj.shared.ExtendVote
 import mj.shared.RoomStatus
 import mj.shared.RoomView
 import mj.shared.ServerMsg
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -62,6 +66,9 @@ class ScreenTest {
     @Test fun drawn() = room("drawn", Fixtures.playing(Fixtures.drawn))
     @Test fun other() = room("other-turn", Fixtures.playing(Fixtures.other))
     @Test fun settlement() = room("settlement", Fixtures.settlement)
+    @Test fun lastRoundVoting() = room("extend-pending", Fixtures.settlement.copy(
+        totalRounds = 2, extend = ExtendVote(0, 8, listOf(true, null, true, null)),
+    ))
     @Test fun ranking() = room("ranking", Fixtures.settlement.copy(
         status = RoomStatus.FINISHED, totalRounds = 4, roundNo = 4, mySeat = null,
         seats = List(4) { null }, history = Fixtures.detail.rounds, match = Fixtures.completed,
@@ -95,6 +102,51 @@ class ScreenTest {
         animate("finale", before, ended, 900, 3000)
     }
 
+    /** 拖动出牌：未过出牌线弹回，过线松手打出，非缺门牌拖不动。 */
+    @Test fun dragToDiscard() {
+        val played = mutableListOf<Action>()
+        val room = Fixtures.playing(Fixtures.drawn)
+        val state = Fixtures.state.copy(roomId = room.roomId, room = room)
+        show({ state }, play = { _, _, action -> played += action }) {
+            settle(SETTLE)
+            // 摸到的 6 筒在最右侧，左边第一张是不能打的 1 万。
+            val y = 350f
+            val drawn = 768f
+            drag(drawn, y, drawn - 60, y - 30) { save("build/animations/drag-low.png") }
+            settle(800)
+            save("build/animations/drag-back.png")
+            assertEquals(emptyList<Action>(), played)
+            drag(240f, y, 240f, y - 120)
+            assertEquals(emptyList<Action>(), played)
+            drag(drawn, y, drawn - 160, y - 120) { save("build/animations/drag-armed.png") }
+            assertEquals(listOf<Action>(Action.Discard(Tiles.parse("6p").single())), played)
+            settle(100)
+            save("build/animations/drag-thrown.png")
+            // 桌面始终未更新时牌回到手中，可以重新拖出。
+            settle(1200)
+            save("build/animations/drag-returned.png")
+            drag(drawn, y, drawn - 160, y - 120)
+            assertEquals(2, played.size)
+        }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun votes() {
+        val room = Fixtures.playing(Fixtures.other)
+        val state = Fixtures.state.copy(roomId = room.roomId, room = room)
+        show({ state }) {
+            settle(SETTLE)
+            drag(689f, 23f, 689f, 23f)
+            settle(SETTLE)
+            captureScreenRoboImage("screenshots/vote-menu.png")
+        }
+        val asked = state.copy(room = room.copy(extend = ExtendVote(1, 8, listOf(null, true, null, null))))
+        show({ asked }) {
+            settle(SETTLE)
+            captureScreenRoboImage("screenshots/vote-extend.png")
+        }
+    }
+
     private fun animate(name: String, before: ClientState, after: ClientState, vararg frames: Long) {
         var state by mutableStateOf(before)
         show({ state }) {
@@ -113,7 +165,12 @@ class ScreenTest {
      * 用独立的 Recomposer 和手动帧时钟驱动界面。牌桌有循环动画，交给系统时钟会永远等不到空闲，
      * 且 Compose 的全局帧调度器绑定首个用例的 Choreographer，之后的用例会停在首帧。
      */
-    private fun show(state: () -> ClientState, extra: @Composable () -> Unit = {}, check: Stage.() -> Unit) {
+    private fun show(
+        state: () -> ClientState,
+        extra: @Composable () -> Unit = {},
+        play: (Int, Int, Action) -> Unit = { _, _, _ -> },
+        check: Stage.() -> Unit,
+    ) {
         val clock = BroadcastFrameClock()
         val context = Handler(Looper.getMainLooper()).asCoroutineDispatcher() + clock
         val recomposer = Recomposer(context)
@@ -121,7 +178,7 @@ class ScreenTest {
         scope.launch { recomposer.runRecomposeAndApplyChanges() }
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             controller.get().setContent(recomposer) {
-                GameApp(state(), {}, { _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                GameApp(state(), {}, play, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {})
                 extra()
             }
             Stage(controller.get(), clock).check()
@@ -142,6 +199,25 @@ class ScreenTest {
                 clock.sendFrame(now * 1_000_000)
                 shadowOf(Looper.getMainLooper()).idle()
             }
+        }
+
+        /** 坐标单位为 dp。 */
+        fun drag(fromX: Float, fromY: Float, toX: Float, toY: Float, beforeRelease: () -> Unit = {}) {
+            val view = activity.findViewById<View>(android.R.id.content)
+            val density = activity.resources.displayMetrics.density
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int, part: Float) {
+                val x = (fromX + (toX - fromX) * part) * density
+                val y = (fromY + (toY - fromY) * part) * density
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+                settle(FRAME)
+            }
+            touch(MotionEvent.ACTION_DOWN, 0f)
+            for (step in 1..10) touch(MotionEvent.ACTION_MOVE, step / 10f)
+            beforeRelease()
+            touch(MotionEvent.ACTION_UP, 1f)
         }
 
         // 对 View 截图的接口会等待界面空闲，这里直接绘制到位图。

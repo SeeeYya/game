@@ -183,6 +183,7 @@ internal class RoomManager(
             ClientMsg.LeaveRoom -> change(room) { leave(index) }
             is ClientMsg.SetReady -> change(room) { ready(index, msg.ready) }
             is ClientMsg.VoteDissolve -> change(room) { vote(index, msg.agree) }
+            is ClientMsg.VoteExtend -> change(room) { voteExtend(index, msg.rounds, msg.agree) }
             is ClientMsg.AddBot -> {
                 if (!config.bots) throw RequestError(ErrorCode.BOTS_DISABLED, "未开启机器人")
                 val number = room.state.seats.count { it?.player?.isBot == true } + 1

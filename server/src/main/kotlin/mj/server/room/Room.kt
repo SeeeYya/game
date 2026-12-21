@@ -13,7 +13,9 @@ import mj.server.db.RoomStore
 import mj.shared.ApiError
 import mj.shared.ClientMsg
 import mj.shared.DissolveVote
+import mj.shared.EXTEND_OPTIONS
 import mj.shared.ErrorCode
+import mj.shared.ExtendVote
 import mj.shared.PlayerInfo
 import mj.shared.RoomSeat
 import mj.shared.RoomStatus
@@ -43,6 +45,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
             state.id, state.version, state.status, state.totalRounds, state.roundNo,
             state.seats, seat, round?.view(seat), state.history, state.dissolve,
             match = if (state.finished) state.matchSummary() else null,
+            extend = state.extend,
         )
         return ServerMsg.RoomUpdate(view, events)
     }
@@ -95,6 +98,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
 
     fun ready(index: Int, ready: Boolean): Change {
         if (round != null) throw RequestError(ErrorCode.GAME_IN_PROGRESS, "本局进行中")
+        if (state.playedOut) throw RequestError(ErrorCode.BAD_REQUEST, "延长投票尚未结束")
         return maybeStart(state.withSeat(index, state.seats[index]!!.copy(ready = ready)))
     }
 
@@ -123,6 +127,21 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
         val vote = state.dissolve ?: DissolveVote(index, List(SEATS) { null })
         val votes = vote.votes.toMutableList().apply { set(index, true) }
         return voteResult(state.copy(dissolve = vote.copy(votes = votes)))
+    }
+
+    fun voteExtend(index: Int, rounds: Int, agree: Boolean): Change {
+        val current = state.extend
+        if (state.status == RoomStatus.WAITING || (!agree && current == null)) {
+            throw RequestError(ErrorCode.BAD_REQUEST, "当前不能投票")
+        }
+        if (rounds !in EXTEND_OPTIONS) throw RequestError(ErrorCode.BAD_REQUEST, "延长局数只能为 8 或 16")
+        if (current != null && current.rounds != rounds) {
+            throw RequestError(ErrorCode.BAD_REQUEST, "已有延长 ${current.rounds} 局的投票")
+        }
+        if (!agree) return Change(if (state.playedOut) state.finish() else state.copy(extend = null))
+        val vote = current ?: ExtendVote(index, rounds, List(SEATS) { null })
+        val votes = vote.votes.toMutableList().apply { set(index, true) }
+        return voteResult(state.copy(extend = vote.copy(votes = votes)))
     }
 
     private fun voteResult(next: RoomState): Change {
@@ -154,7 +173,8 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
                             member!!.copy(total = member.total + ended.net[seat], ready = !final && member.player.isBot)
                         },
                     )
-                    if (final) settled.finish() else settled
+                    // 延长投票未表决完时先不结束，由投票结果决定续局或结束。
+                    if (final && settled.extend == null) settled.finish() else settled
                 }
                 Change(next, result.events, record(null))
             }

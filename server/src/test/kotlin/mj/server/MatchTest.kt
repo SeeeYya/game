@@ -6,6 +6,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.websocket.close
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -18,6 +19,7 @@ import mj.shared.ApiError
 import mj.shared.AuthResponse
 import mj.shared.ClientMsg
 import mj.shared.ErrorCode
+import mj.shared.ExtendVote
 import mj.shared.MatchDetail
 import mj.shared.MatchSummary
 import mj.shared.MjJson
@@ -319,5 +321,134 @@ class MatchTest {
             assertTrue(RoomStore(db).activeRooms().isEmpty())
             assertEquals(2, db.read { query("SELECT count(*) FROM round_results") { it.getInt(1) }.single() })
         }
+    }
+
+    @Test
+    fun extendVoteNeedsEveryOnlinePlayerAndUpdatesHistory() = withDatabase { config ->
+        serve(config.copy(botDelayMs = 60_000)) {
+            val host = account()
+            val owner = open(host)
+            val visitor = player()
+            val id = owner.create().roomId
+            visitor.sendMsg(ClientMsg.JoinRoom(id))
+            visitor.room()
+            owner.room()
+            owner.addBots(2)
+            repeat(2) { visitor.room() }
+            owner.sendMsg(ClientMsg.VoteExtend(8, true))
+            assertEquals(ErrorCode.BAD_REQUEST, owner.expectError())
+            for (socket in listOf(owner, visitor)) {
+                socket.sendMsg(ClientMsg.SetReady(true))
+                owner.room()
+                visitor.room()
+            }
+            for (msg in listOf(ClientMsg.VoteExtend(4, true), ClientMsg.VoteExtend(8, false))) {
+                owner.sendMsg(msg)
+                assertEquals(ErrorCode.BAD_REQUEST, owner.expectError())
+            }
+            owner.sendMsg(ClientMsg.VoteExtend(8, true))
+            val asked = visitor.room()
+            assertEquals(ExtendVote(0, 8, listOf(true, null, null, null)), asked.extend)
+            assertEquals(4, asked.totalRounds)
+            // 同时发起的另一种局数不能算作同意。
+            visitor.sendMsg(ClientMsg.VoteExtend(16, true))
+            assertEquals(ErrorCode.BAD_REQUEST, visitor.expectError())
+            visitor.sendMsg(ClientMsg.VoteExtend(8, false))
+            val refused = visitor.room()
+            assertNull(refused.extend)
+            assertEquals(4, refused.totalRounds)
+            owner.sendMsg(ClientMsg.VoteExtend(16, true))
+            visitor.room()
+            visitor.sendMsg(ClientMsg.VoteExtend(16, true))
+            val extended = visitor.room()
+            assertNull(extended.extend)
+            assertEquals(20, extended.totalRounds)
+            assertEquals(RoomStatus.PLAYING, extended.status)
+            assertEquals(20, matches(host).single().totalRounds)
+            // 未表态的人离线后，其余在线者已全部同意即通过。
+            owner.sendMsg(ClientMsg.VoteExtend(8, true))
+            visitor.room()
+            visitor.close()
+            var last = owner.room()
+            while (last.seats[1]!!.online) last = owner.room()
+            assertEquals(28, last.totalRounds)
+            assertNull(last.extend)
+        }
+    }
+
+    @Test
+    fun pendingExtendVoteHoldsTheMatchAfterTheLastRound() = withDatabase { config ->
+        for (agree in listOf(true, false)) {
+            lateinit var auths: List<AuthResponse>
+            lateinit var id: String
+            serve(config) {
+                auths = List(2) { account() }
+                val (owner, visitor) = auths.map { open(it) }
+                id = owner.create().roomId
+                visitor.sendMsg(ClientMsg.JoinRoom(id))
+                owner.sendMsg(ClientMsg.AddBot())
+                owner.sendMsg(ClientMsg.AddBot())
+                playUntil(owner, visitor) { it.roundNo == 4 && it.status == RoomStatus.PLAYING }
+                owner.sendMsg(ClientMsg.VoteExtend(8, true))
+                val held = playUntil(owner, visitor) { it.history.size == 4 }
+                assertEquals(RoomStatus.BETWEEN_ROUNDS, held.status)
+                assertEquals(8, held.extend?.rounds)
+                assertNull(held.match)
+                owner.sendMsg(ClientMsg.SetReady(true))
+                assertEquals(ErrorCode.BAD_REQUEST, owner.expectError())
+            }
+            // 等待表决期间重启服务端，投票仍在。
+            serve(config) {
+                val (owner, visitor) = auths.map { open(it, id) }
+                assertEquals(8, visitor.room().extend?.rounds)
+                visitor.sendMsg(ClientMsg.VoteExtend(8, agree))
+                var view = owner.room()
+                while (view.extend != null) view = owner.room()
+                val match = matches(auths[0]).single()
+                if (agree) {
+                    assertEquals(RoomStatus.BETWEEN_ROUNDS, view.status)
+                    assertEquals(12, match.totalRounds)
+                    val next = playUntil(owner, visitor) { it.history.size == 5 }
+                    assertEquals(RoomStatus.BETWEEN_ROUNDS, next.status)
+                    assertEquals(12, next.totalRounds)
+                } else {
+                    assertEquals(RoomStatus.FINISHED, view.status)
+                    assertEquals(match, view.match)
+                    assertFalse(match.dissolved)
+                    assertNotNull(match.endedAt)
+                    assertEquals(4, match.totalRounds)
+                    owner.create()
+                }
+            }
+        }
+    }
+
+    private suspend fun Socket.expectError(): ErrorCode {
+        while (true) (next() as? ServerMsg.Error)?.let { return it.error.code }
+    }
+
+    /** 两名真人各自按机器人策略行动并在局间准备，直到 first 看到满足条件的房间状态。 */
+    private suspend fun playUntil(first: Socket, second: Socket, done: (RoomView) -> Boolean): RoomView = coroutineScope {
+        suspend fun Socket.drive(stop: (RoomView) -> Boolean): RoomView {
+            var ready = -1
+            var decided: Pair<Int, Int>? = null
+            sendMsg(ClientMsg.SetReady(true))
+            while (true) {
+                val view = (next() as? ServerMsg.RoomUpdate)?.room ?: continue
+                if (stop(view)) return view
+                val round = view.round
+                if (round == null) {
+                    if (view.seats.all { it != null } && !view.seats[view.mySeat!!]!!.ready && ready != view.roundNo) {
+                        ready = view.roundNo
+                        sendMsg(ClientMsg.SetReady(true))
+                    }
+                } else if (round.legal.isNotEmpty() && decided != round.roundNo to round.decisionId) {
+                    decided = round.roundNo to round.decisionId
+                    sendMsg(ClientMsg.Play(UUID.randomUUID().toString(), round.roundNo, round.decisionId, Bot.choose(round)))
+                }
+            }
+        }
+        val other = async { second.drive(done) }
+        first.drive(done).also { other.await() }
     }
 }

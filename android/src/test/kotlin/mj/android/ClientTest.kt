@@ -43,6 +43,16 @@ class ClientTest {
         assertSame(joined, joined.reduce(ServerMsg.LeftRoom(other.roomId, ""), 107))
     }
 
+    @Test fun reportsTheResultOfAnExtendVote() {
+        val voting = room.copy(version = room.version + 1, extend = ExtendVote(1, 8, listOf(null, true, null, null)))
+        val asked = joined.reduce(ServerMsg.RoomUpdate(voting), 103)
+        assertNull(asked.notice)
+        fun result(next: RoomView) = asked.reduce(ServerMsg.RoomUpdate(next.copy(version = voting.version + 1)), 104).notice
+        assertEquals("对局已延长至 16 局", result(room.copy(totalRounds = 16)))
+        assertEquals("延长投票未通过", result(room))
+        assertNull(result(voting))
+    }
+
     @Test fun resumeWaitsForRoomAndResendsOnlyOnceWithOriginalActionId() {
         val restoring = Fixtures.state.reduce(welcome, 100)
         assertEquals(room.roomId, restoring.roomId)

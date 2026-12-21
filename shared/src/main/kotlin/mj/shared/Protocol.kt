@@ -117,6 +117,18 @@ data class DissolveVote(
     val votes: List<Boolean?>,
 )
 
+/** 延长对局一次可加的局数。 */
+val EXTEND_OPTIONS = listOf(8, 16)
+
+@Serializable
+data class ExtendVote(
+    val requestedBy: Int,
+    /** 通过后增加的局数，取自 [EXTEND_OPTIONS]。 */
+    val rounds: Int,
+    /** 长度 4，按座位，未表态为 null。 */
+    val votes: List<Boolean?>,
+)
+
 @Serializable
 data class RoomView(
     val roomId: String,
@@ -136,6 +148,8 @@ data class RoomView(
     val dissolve: DissolveVote?,
     /** 整场结束（FINISHED）时的参赛者与总分，座位已释放后仍可据此展示排名。 */
     val match: MatchSummary? = null,
+    /** 进行中的延长投票。最后一局打完时仍未表决完，则停在 BETWEEN_ROUNDS 等待结果，此时不能准备。 */
+    val extend: ExtendVote? = null,
 )
 
 /** 一场牌（一个房间从开局到打满或解散）的摘要。 */
@@ -194,6 +208,13 @@ sealed interface ClientMsg {
     /** 发起或回应解散投票。四家中在线者全部同意则解散。 */
     @Serializable @SerialName("voteDissolve")
     data class VoteDissolve(val agree: Boolean) : ClientMsg
+
+    /**
+     * 发起或回应延长投票。四家中在线者全部同意则总局数增加 rounds，任一反对则取消，发起者也可借此撤回。
+     * 回应时 rounds 须与进行中的投票一致，避免两人同时发起不同局数时被误计为同意。
+     */
+    @Serializable @SerialName("voteExtend")
+    data class VoteExtend(val rounds: Int, val agree: Boolean) : ClientMsg
 }
 
 @Serializable

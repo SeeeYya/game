@@ -78,7 +78,9 @@ internal class RoomStore(private val db: Database) {
                 after.version, after.status.name, json, if (admin) 1 else 0, after.id, before.version,
             )
             if (changed == 0) return@transaction false
-            if (before.status != after.status || before.startedAt != after.startedAt) {
+            if (before.status != after.status || before.startedAt != after.startedAt ||
+                before.totalRounds != after.totalRounds
+            ) {
                 after.matchSummary()?.let { saveMatch(it, first = before.startedAt == null) }
             }
             if (action != null) {

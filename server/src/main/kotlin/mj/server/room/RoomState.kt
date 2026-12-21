@@ -5,6 +5,7 @@ import mj.rules.api.RULE_VERSION
 import mj.rules.api.RoundResult
 import mj.rules.api.SEATS
 import mj.shared.DissolveVote
+import mj.shared.ExtendVote
 import mj.shared.MatchSummary
 import mj.shared.PlayerInfo
 import mj.shared.RoomSeat
@@ -25,9 +26,13 @@ internal data class RoomState(
     val ruleVersion: String = RULE_VERSION,
     val startedAt: Long? = null,
     val endedAt: Long? = null,
+    val extend: ExtendVote? = null,
 ) {
     val roundNo get() = seeds.size
     val finished get() = status == RoomStatus.FINISHED
+
+    /** 已打满总局数，只等延长投票的结果。 */
+    val playedOut get() = status == RoomStatus.BETWEEN_ROUNDS && roundNo == totalRounds
 
     fun summary() = RoomSummary(id, status, seats.map { it?.player }, roundNo, totalRounds)
 
@@ -38,7 +43,7 @@ internal data class RoomState(
     fun finish(): RoomState {
         val now = System.currentTimeMillis().takeIf { roundNo > 0 }
         return copy(
-            status = RoomStatus.FINISHED, snapshot = null, dissolve = null,
+            status = RoomStatus.FINISHED, snapshot = null, dissolve = null, extend = null,
             startedAt = startedAt ?: now, endedAt = now,
         )
     }
@@ -55,8 +60,18 @@ internal data class RoomState(
     }
 
     fun checkVote(): RoomState {
-        val vote = dissolve ?: return this
         val online = seats.indices.filter { seats[it]?.online == true && seats[it]?.player?.isBot == false }
-        return if (online.isNotEmpty() && online.all { vote.votes[it] == true }) finish() else this
+        fun passed(votes: List<Boolean?>) = online.isNotEmpty() && online.all { votes[it] == true }
+        return when {
+            dissolve != null && passed(dissolve.votes) -> finish()
+            extend != null && passed(extend.votes) -> extended(extend.rounds)
+            else -> this
+        }
     }
+
+    private fun extended(rounds: Int) = copy(
+        totalRounds = totalRounds + rounds, extend = null,
+        // 最后一局打完后才通过时，机器人尚未准备下一局。
+        seats = if (!playedOut) seats else seats.map { it!!.copy(ready = it.player.isBot) },
+    )
 }

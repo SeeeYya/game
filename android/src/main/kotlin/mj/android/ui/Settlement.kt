@@ -20,6 +20,9 @@ fun Settlement(room: RoomView, historyOnly: Boolean, send: (ClientMsg) -> Unit) 
     Scoreboard(players, totals, room.history, finished, room.round) {
         if (finished) {
             Pill("返回大厅", Modifier.fillMaxWidth(), Jade, Paper) { send(ClientMsg.LeaveRoom) }
+        } else if (!historyOnly && room.roundNo == room.totalRounds) {
+            // 最后一局已打完，服务端等延长投票有结果后再续局或结束。
+            Pill("等待延长投票结果", Modifier.fillMaxWidth(), Jade, Paper, enabled = false) {}
         } else if (!historyOnly) {
             val ready = room.mySeat?.let { room.seats[it]?.ready } == true
             val count = room.seats.count { it?.ready == true }
