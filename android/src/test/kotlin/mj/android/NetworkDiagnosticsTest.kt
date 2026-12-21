@@ -47,7 +47,9 @@ class NetworkDiagnosticsTest {
     @Test fun reportIncludesConnectionContextAndEachReconnect() {
         val stats = NetworkDiagnostics(network = "移动网络", samples = listOf(45, 32))
             .disconnected(100).connected(900).disconnected(1030)
-        val report = stats.report("2026-12-18 20:15:00 +08:00", "0.1.24+0b22ff0", "https://mj.example.com")
+        val title = "西南雀圣 · 网络诊断"
+        val report = stats.report(title, "2026-12-18 20:15:00 +08:00", "0.1.24+0b22ff0", "https://mj.example.com")
+        assertEquals(title, report.lineSequence().first())
         listOf("2026-12-18 20:15:00 +08:00", "0.1.24+0b22ff0", "https://mj.example.com", "移动网络",
             "Ping 样本  2", "中位数  38.5 ms", "P95  45 ms", "断线  2 次",
             "第 1 次重连  800 ms", "第 2 次重连  重连中").forEach { assertContains(report, it) }

@@ -7,6 +7,8 @@
 
     <!-- 开发阶段连接局域网 http 地址，公网部署后使用 https。 -->
     <application
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">

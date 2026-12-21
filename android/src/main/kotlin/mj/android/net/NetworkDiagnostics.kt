@@ -35,9 +35,9 @@ data class NetworkDiagnostics(
         else -> "已中止"
     }
 
-    fun report(time: String, version: String, server: String): String = buildString {
+    fun report(title: String, time: String, version: String, server: String): String = buildString {
         val pings = summarizePings(samples)
-        appendLine("邻水麻将 · 网络诊断")
+        appendLine(title)
         appendLine("时间  $time")
         appendLine("版本  $version")
         appendLine("服务器  $server")

@@ -11,10 +11,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import mj.android.R
 import mj.android.data.Voice
 import mj.android.net.ClientState
 import mj.android.net.Connection
@@ -118,7 +120,7 @@ private fun Home(
                     finished -> "总排名"
                     settling -> "本局结算"
                     state.roomId != null -> "房间"
-                    else -> "邻水麻将"
+                    else -> stringResource(R.string.app_name)
                 }, 18, Gold, true)
                 Spacer(Modifier.width(12.dp))
                 when {

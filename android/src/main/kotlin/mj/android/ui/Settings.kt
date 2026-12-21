@@ -25,6 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import mj.android.BuildConfig
+import mj.android.R
 import mj.android.data.Voice
 import mj.android.net.ClientState
 import mj.android.net.summarizePings
@@ -143,9 +144,10 @@ private fun NetworkPanel(state: ClientState, version: String) {
         Spacer(Modifier.weight(1f))
         Pill("复制报告", fill = Jade, ink = Paper) {
             val time = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
-            val report = data.report(time, version, state.server)
+            val title = "${context.getString(R.string.app_name)} · 网络诊断"
+            val report = data.report(title, time, version, state.server)
             context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("邻水麻将网络诊断", report))
+                .setPrimaryClip(ClipData.newPlainText(title, report))
             Toast.makeText(context, "已复制诊断报告", Toast.LENGTH_SHORT).show()
         }
     }

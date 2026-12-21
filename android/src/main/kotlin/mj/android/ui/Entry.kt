@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import mj.android.R
 import mj.android.net.ClientState
 import mj.android.net.Connection
 import mj.android.ui.tiles.TileFace
@@ -75,7 +77,7 @@ fun Login(state: ClientState, login: (String, RedeemRequest) -> Unit, restore: (
         Box(Modifier.align(Alignment.TopStart).padding(top = 16.dp)) { ConnectionLabel(state) }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("邻水麻将", color = Paper, fontSize = 48.sp, letterSpacing = 5.sp,
+                Text(stringResource(R.string.app_name), color = Paper, fontSize = 48.sp, letterSpacing = 5.sp,
                     fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(52.dp))
                 Box(Modifier.size(200.dp, 110.dp), contentAlignment = Alignment.Center) {
