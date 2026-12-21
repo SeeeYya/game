@@ -170,7 +170,7 @@ class RoundTest {
         val round = playing(LinshuiScoring, "9w")
         round.discard(0, "5w")
         round.play(2, Action.Hu)
-        val events = round.play(1, Action.Peng)
+        val events = round.play(1, Action.Pass)
 
         val win = assertIs<RoundEvent.Won>(events.first()).wins.single()
         assertEquals(0, win.fromSeat)
@@ -184,12 +184,113 @@ class RoundTest {
     }
 
     @Test
-    fun multipleWinsBeatPengAndPlayResumesAfterShooter() {
+    fun laterPengSharesWinningDiscardAndDiscardsWithoutDrawing() {
+        val starting = listOf(hands[0], hands[2], hands[1], hands[3])
+        val round = playing(LinshuiScoring, "9w", starting)
+        round.discard(0, "5w")
+        assertTrue(round.play(2, Action.Peng).isEmpty())
+        val restored = LinshuiRounds(LinshuiScoring).restore(round.snapshot())
+        val events = round.play(1, Action.Hu)
+        assertEquals(events, restored.play(1, Action.Hu))
+
+        val win = assertIs<RoundEvent.Won>(events.first()).wins.single()
+        assertEquals(1, win.seat)
+        assertEquals(0, win.fromSeat)
+        assertEquals(RoundEvent.Melded(2, Meld(MeldKind.PENG, win.tile, 0)), events.last())
+        val view = round.view(2)
+        assertEquals(listOf(2), view.waitingFor)
+        assertNull(view.myDrawn)
+        assertEquals(67, view.wallRemaining)
+        assertTrue(view.seats[0].discards.isEmpty())
+        assertEquals(0 to 1, view.payments.single().let { it.from to it.to })
+        round.discard(2, "2z")
+        round.passAll()
+        assertEquals(tile("9w"), round.view(3).myDrawn)
+    }
+
+    @Test
+    fun laterGangSharesWinningDiscardAndDrawsOnce() {
+        val starting = listOf(hands[0], hands[2], "555w 123789w 456s 1z", hands[3])
+        val round = playing(LinshuiScoring, "9w", starting)
+        round.discard(0, "5w")
+        round.play(1, Action.Hu)
+        val events = round.play(2, Action.Gang(tile("5w")))
+
+        val win = assertIs<RoundEvent.Won>(events.first()).wins.single()
+        assertEquals(1, win.seat)
+        assertEquals(RoundEvent.Melded(2, Meld(MeldKind.MING_GANG, win.tile, 0)), events[1])
+        assertEquals(RoundEvent.Drew(2), events.last())
+        val view = round.view(2)
+        assertEquals(66, view.wallRemaining)
+        assertEquals(tile("9w"), view.myDrawn)
+        round.discard(2, "9w")
+    }
+
+    @Test
+    fun earlierPengDiscardsThenSkipsToLaterWinnersNextSeatAcrossZero() {
+        // 2 打五万，3 碰，0 无响应，1 胡。3 出完牌后应由 2 摸牌。
+        val starting = listOf("23456789p 678p 22z", hands[2], hands[0], hands[1])
+        val rounds = LinshuiRounds(LinshuiScoring)
+        val round = rounds.start(RoundSetup(1, 2, fixedWall(2, starting, "9w")))
+        repeat(4) { round.play(it, Action.DingQue(if (it == 0) Suit.WAN else Suit.TONG)) }
+        round.discard(2, "5w")
+        round.play(1, Action.Hu)
+        val events = round.play(3, Action.Peng)
+        assertEquals(1, assertIs<RoundEvent.Won>(events.first()).wins.single().seat)
+        assertEquals(RoundEvent.Melded(3, Meld(MeldKind.PENG, tile("5w"), 2)), events.last())
+        assertNull(round.view(3).myDrawn)
+
+        val restored = rounds.restore(round.snapshot())
+        for (game in listOf(round, restored)) {
+            game.discard(3, "2z")
+            assertTrue(Action.Peng in game.view(0).legal)
+            assertEquals(RoundEvent.Drew(2), game.play(0, Action.Pass).single())
+            assertEquals(listOf(2), game.view(2).waitingFor)
+            assertEquals(tile("9w"), game.view(2).myDrawn)
+        }
+    }
+
+    @Test
+    fun earlierGangDrawsAndDiscardsBeforeWinnersNextSeatDraws() {
+        val starting = hands.toMutableList()
+        starting[1] = "555w 123789w 456s 1z"
+        val round = playing(LinshuiScoring, "9w 1p", starting)
+        round.discard(0, "5w")
+        round.play(1, Action.Gang(tile("5w")))
+        val events = round.play(2, Action.Hu)
+        assertEquals(2, assertIs<RoundEvent.Won>(events.first()).wins.single().seat)
+        assertEquals(RoundEvent.Melded(1, Meld(MeldKind.MING_GANG, tile("5w"), 0)), events[1])
+        assertEquals(RoundEvent.Drew(1), events.last())
+        assertEquals(tile("9w"), round.view(1).myDrawn)
+        round.discard(1, "9w")
+        round.passAll()
+        assertEquals(tile("1p"), round.view(3).myDrawn)
+    }
+
+    @Test
+    fun multipleWinnersShareOneDiscardWithPeng() {
+        val round = playing(TestEvaluator { if (it.winTile == tile("5w")) 5 else null }, "9w")
+        round.discard(0, "5w")
+        round.play(3, Action.Hu)
+        round.play(1, Action.Peng)
+        val events = round.play(2, Action.Hu)
+        val wins = assertIs<RoundEvent.Won>(events.first()).wins
+        assertEquals(listOf(2, 3), wins.map { it.seat })
+        assertEquals(listOf(1, 1), wins.map { it.order })
+        assertEquals(RoundEvent.Melded(1, Meld(MeldKind.PENG, tile("5w"), 0)), events.last())
+        assertEquals(listOf(0 to 2, 0 to 3), round.view(1).payments.map { it.from to it.to })
+        round.discard(1, "2z")
+        round.passAll()
+        assertEquals(tile("9w"), round.view(0).myDrawn)
+    }
+
+    @Test
+    fun multipleWinsWithoutMeldResumeAfterShooter() {
         val round = playing(TestEvaluator { 5 }, "9w")
         round.discard(0, "5w")
         round.play(3, Action.Hu)
         round.play(2, Action.Hu)
-        val events = round.play(1, Action.Peng)
+        val events = round.play(1, Action.Pass)
         val won = assertIs<RoundEvent.Won>(events.first())
         assertEquals(listOf(2, 3), won.wins.map { it.seat })
         assertEquals(RoundEvent.Drew(1), events.last())

@@ -195,7 +195,9 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
     }
 
     private fun resolveResponses() {
-        val winners = state.decisions.filterValues { it.answer == Action.Hu }.keys.toList()
+        // 决策按出牌人的下家起依次插入，与各家点击的先后无关。
+        val claims = state.decisions.filterValues { it.answer != Action.Pass }
+        val winners = claims.filterValues { it.answer == Action.Hu }.keys.toList()
         val robTile = state.robTile
         state.robTile = null
         if (robTile != null) {
@@ -209,22 +211,26 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             return
         }
 
-        val claim = state.decisions.entries.firstOrNull { it.value.answer != Action.Pass }
-        if (claim == null) {
+        if (claims.isEmpty()) {
             advance()
             return
         }
+        val from = state.current
         val tile = current.discards.removeLast()
         state.lastDiscardSeat = null
+        // 同一张弃牌只从牌河取一次。先按原出牌人结算，再由碰杠者完成本回合。
         if (winners.isNotEmpty()) {
-            // 单家点炮胡从胡牌人之后继续，一炮多响从放炮人之后继续。
-            win(tile, winners, state.current, resumeAfter = winners.singleOrNull() ?: state.current)
-        } else {
-            val kind = if (claim.value.answer == Action.Peng) MeldKind.PENG else MeldKind.MING_GANG
-            val from = state.current
-            state.current = claim.key
-            meld(kind, tile, from)
+            events += RoundEvent.Won(state.recordWins(tile, winners, from))
         }
+        val meldClaim = claims.entries.firstOrNull { it.value.answer != Action.Hu }
+        if (meldClaim == null) {
+            advance(winners.singleOrNull() ?: from)
+            return
+        }
+        state.current = meldClaim.key
+        state.resumeAfterMeld = claims.keys.last().takeUnless { it == state.current }
+        val kind = if (meldClaim.value.answer == Action.Peng) MeldKind.PENG else MeldKind.MING_GANG
+        meld(kind, tile, from)
     }
 
     private fun meld(kind: MeldKind, tile: Tile, from: Int? = null) {
@@ -252,9 +258,9 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
         }
     }
 
-    private fun win(tile: Tile, winners: List<Int>, from: Int?, resumeAfter: Int = state.current) {
+    private fun win(tile: Tile, winners: List<Int>, from: Int?) {
         events += RoundEvent.Won(state.recordWins(tile, winners, from))
-        advance(resumeAfter)
+        advance(state.current)
     }
 
     private fun othersInOrder(after: Int = state.current): List<Int> {
@@ -262,7 +268,8 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
         return (1 until SEATS).map { (after + it) % SEATS }.filter { it in active }
     }
 
-    private fun advance(after: Int = state.current) {
+    private fun advance(after: Int = state.resumeAfterMeld ?: state.current) {
+        state.resumeAfterMeld = null
         if (state.active.size == 1 || state.exhausted) {
             state.phase = Phase.FINISHED
             state.decisions = emptyMap()

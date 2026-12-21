@@ -94,12 +94,17 @@ class RandomRoundTest {
         private var cursor = 53
         private var discardPending = false
         private var drawn: Tile? = wall[52]
+        private val winsSharingMeld = mutableSetOf<Int>()
 
         init {
             hands[dealer] += wall[52]
         }
 
         fun update(events: List<RoundEvent>) {
+            val won = events.filterIsInstance<RoundEvent.Won>().singleOrNull()
+            if (won != null && events.any { it is RoundEvent.Melded }) {
+                winsSharingMeld += won.wins.first().order
+            }
             for (event in events) {
                 when (event) {
                     is RoundEvent.Drew -> {
@@ -141,7 +146,8 @@ class RandomRoundTest {
             val public = views.first()
             check(public.wallRemaining == wall.size - cursor)
             val counts = Tiles.counts(wall.subList(cursor, wall.size))
-            val claimed = mutableSetOf<Int>()
+            // 一牌多用时实体牌已算在碰杠中，同一批胡牌共用该张。
+            val claimed = winsSharingMeld.toMutableSet()
             for ((seat, view) in views.withIndex()) {
                 check(view.mySeat == seat && view.myHand == hands[seat].sorted())
                 check(view.myDrawn == drawn.takeIf { seat == public.currentSeat })

@@ -73,6 +73,8 @@ internal class State(val setup: RoundSetup, val players: List<Player>) {
     var cursor = DEALER_EXTRA + 1
     var drawn: Tile? = setup.wall[DEALER_EXTRA]
     var afterGang = false
+    /** 同一弃牌既胡又碰杠时，碰杠者出牌无人接手后，从最后用牌的座位继续。 */
+    var resumeAfterMeld: Int? = null
     var lastDiscardSeat: Int? = null
     var robTile: Tile? = null
     val wins = mutableListOf<WinRecord>()
