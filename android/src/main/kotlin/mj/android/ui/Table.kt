@@ -323,7 +323,7 @@ private fun Melds(
     }
 }
 
-/** 牌河从靠近中央的一侧起排，逐行向本家延伸，左右两家的牌面朝向各自座位。 */
+/** 牌河从各家自己视角的左上角起排，逐行向本家延伸，左右两家的牌面朝向各自座位。 */
 @Composable
 private fun River(round: RoundView, seat: SeatView, launches: Launches, modifier: Modifier) {
     val side = position(round.mySeat, seat.seat)
@@ -350,7 +350,8 @@ private fun River(round: RoundView, seat: SeatView, launches: Launches, modifier
                 val x = when (side) {
                     Position.LEFT -> maxWidth.value - line - across(width)
                     Position.RIGHT -> line
-                    else -> slot
+                    Position.TOP -> maxWidth.value - slot - along(width)
+                    Position.BOTTOM -> slot
                 }
                 val y = when (side) {
                     Position.BOTTOM -> line

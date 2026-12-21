@@ -147,7 +147,27 @@ class LinshuiScoringTest {
         score(hand, "5w", Suit.TONG).run { has("卡", 1, "46w 胡 5w"); assertEquals(4, total) }
         score(hand, "3w", Suit.TONG).run { has("边", 1, "12w 胡 3w"); assertEquals(4, total) }
         score(hand, "7s", Suit.TONG).run { has("边", 1, "89s 胡 7s"); assertEquals(4, total) }
-        score(hand, "5s", Suit.TONG).run { has("吊", 1); lacks("卡", "边"); assertEquals(4, total) }
+        // 2345s 同听 2s、5s，不是唯一叫口，不计吊。
+        score(hand, "5s", Suit.TONG).run { lacks("吊", "卡", "边"); assertEquals(3, total) }
+    }
+
+    @Test
+    fun kaBianDiaoNeedsSingleWait() {
+        // 2349 只听 9：计吊。
+        score("123w 456w 789w 234s 99s", "9s", Suit.TONG).run { has("吊", 1); assertEquals(4, total) }
+
+        // 2444w 同听 2w、3w：胡 3w 可拆成 234 卡 3，胡 2w 可拆成 22 吊，都不计。
+        val hand = "789s 234s 111s"
+        score("2344w 4w $hand", "3w", Suit.TONG).run { lacks("卡", "边", "吊"); assertEquals(3, total) }
+        score("2244w 4w $hand", "2w", Suit.TONG).run { lacks("卡", "边", "吊"); assertEquals(3, total) }
+
+        // 查叫取最高番时同样不计。
+        val ting = assertNotNull(LinshuiScoring.bestTing(Tiles.counts("2444w $hand"), emptyList(), Suit.TONG))
+        assertEquals(3, ting.score.total)
+
+        // 金钩钓不受影响。
+        val pengs = listOf(meld(PENG, "1w"), meld(PENG, "2w"), meld(PENG, "3s"), meld(PENG, "4s"))
+        score("55s", "5s", Suit.TONG, pengs).run { lacks("吊"); assertEquals(LinshuiFan.JIN_GOU_DIAO, total) }
     }
 
     @Test
@@ -221,7 +241,8 @@ class LinshuiScoringTest {
     fun fullFlushAllTriplets() {
         val s = score("111w 333w 555w 777w 99w", "9w", Suit.TONG)
         assertEquals("清大对", s.pattern)
-        assertEquals(13 + 1 + 1, s.total)
+        // 1113335557779w 同听 8w、9w，不计吊。
+        assertEquals(13 + 1, s.total)
     }
 
     @Test
