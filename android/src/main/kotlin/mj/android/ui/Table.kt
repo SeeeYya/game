@@ -94,10 +94,11 @@ internal fun RoundView.hint(room: RoomView): Hint? {
     }
 }
 
-private val RIVER_WIDTH = 120.dp
-private val CENTER_WIDTH = 238.dp
+private val OPPONENT_WIDTH = 150.dp
+private val HAND_HEIGHT = 82.dp
 private const val RIVER_TILE = 22f
 private const val RIVER_GAP = 1f
+private val CENTER_WIDTH = ((RIVER_TILE + RIVER_GAP) * 7 + RIVER_GAP).dp
 /** 手牌向上拖过这段距离后松手即出牌，牌已基本离开手牌行。 */
 private val DISCARD_LINE = 52.dp
 
@@ -113,6 +114,25 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, A
 
     Box(Modifier.fillMaxSize()) {
         Felt()
+        // 四家牌河共用方桌，左右留出暗牌和玩家信息，底部避开手牌和操作按钮。
+        Row(Modifier.align(Alignment.Center).padding(horizontal = OPPONENT_WIDTH + 12.dp, vertical = 4.dp)
+            .aspectRatio(1f).drawBehind {
+                val corner = CornerRadius(8.dp.toPx())
+                drawRoundRect(Color(0x0c8fffd6), cornerRadius = corner)
+                drawRoundRect(Dark.copy(.42f), cornerRadius = corner, style = Stroke(2.dp.toPx()))
+                drawRoundRect(Mint.copy(.34f), Offset(0f, 1.dp.toPx()), size, corner, Stroke(.7.dp.toPx()))
+            }.padding(start = 10.dp, end = 10.dp, top = 50.dp, bottom = HAND_HEIGHT + 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val flank = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp, bottom = 54.dp)
+                .heightIn(max = 210.dp).fillMaxHeight()
+            River(round, left, launches, flank)
+            Column(Modifier.width(CENTER_WIDTH).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                River(round, top, launches, Modifier.weight(1f).fillMaxWidth())
+                Compass(round, Modifier.padding(vertical = 3.dp))
+                River(round, self, launches, Modifier.weight(1f).fillMaxWidth())
+            }
+            River(round, right, launches, flank)
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // 顶部两侧留给房间信息与菜单。
             Row(Modifier.padding(start = 202.dp, end = 222.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically,
@@ -122,19 +142,14 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, A
                 TopHand(round.visibleBacks(top), round.holdsDrawn(top), Modifier.launches(launches, Position.TOP))
                 Melds(round.roundNo, top.melds, round.addingTile(top), 18.dp, tag = Alignment.BottomEnd to DpOffset(0.dp, 16.dp))
             }
-            Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Opponent(room, round, left, launches, Modifier.weight(1f))
-                River(round, left, launches, Modifier.padding(end = 8.dp, bottom = 18.dp).width(RIVER_WIDTH).fillMaxHeight())
-                Column(Modifier.width(CENTER_WIDTH).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    River(round, top, launches, Modifier.weight(1f).fillMaxWidth())
-                    Compass(round, Modifier.padding(vertical = 3.dp))
-                    River(round, self, launches, Modifier.weight(1f).fillMaxWidth())
-                }
-                River(round, right, launches, Modifier.padding(start = 8.dp, bottom = 18.dp).width(RIVER_WIDTH).fillMaxHeight())
-                Opponent(room, round, right, launches, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().weight(1f).padding(top = 3.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Opponent(room, round, left, launches)
+                Opponent(room, round, right, launches)
             }
-            Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 长昵称的等待提示只占左侧，给本家最后一行弃牌留出空间。
+            Row(Modifier.align(Alignment.Start).fillMaxWidth(.5f).padding(end = CENTER_WIDTH / 2).height(46.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Player(room, round, self)
                 WonMark(self)
                 round.hint(room)?.let {
@@ -151,30 +166,26 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, A
     }
 }
 
-/** 木边绒面牌桌，近宽远窄，营造俯视感。 */
+/** 方形桌心居中，外侧绒面延伸到手牌下方，木边沿两侧向远处收窄。 */
 @Composable
 private fun Felt() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        drawRect(Brush.verticalGradient(listOf(Color(0xff0c2430), Color(0xff123a3d), Color(0xff0a2426))))
-        fun board(inset: Float) = Path().apply {
-            moveTo(w * .115f + inset, h * .035f + inset)
-            lineTo(w * .885f - inset, h * .035f + inset)
-            lineTo(w * 1.0f - inset * .7f, h * .82f - inset)
-            lineTo(inset * .7f, h * .82f - inset)
+        drawRect(Brush.verticalGradient(listOf(Color(0xff211b1e), Color(0xff422920), Color(0xff241918))))
+        val rim = 16.dp.toPx()
+        val felt = Path().apply {
+            moveTo(w * .115f, -rim)
+            lineTo(w * .885f, -rim)
+            lineTo(w * 1.04f, h + rim)
+            lineTo(-w * .04f, h + rim)
             close()
         }
-        val rim = Stroke(h * .045f, join = StrokeJoin.Round)
-        drawPath(board(0f), Color(0x80000000), style = Stroke(h * .075f, join = StrokeJoin.Round))
-        val wood = Brush.verticalGradient(listOf(Color(0xff6b4128), Color(0xff8c5a36), Color(0xff4a2a19)))
-        drawPath(board(0f), wood, style = rim)
-        drawPath(board(0f), wood)
-        val felt = board(h * .02f)
-        drawPath(felt, Brush.radialGradient(listOf(Color(0xff2c9a72), Color(0xff1b7a5a), Color(0xff0f5542)),
-            Offset(w / 2, h * .4f), w * .5f))
-        drawPath(felt, Gold.copy(.5f), style = Stroke(1.2.dp.toPx(), join = StrokeJoin.Round))
-        drawPath(board(h * .045f), Gold.copy(.16f), style = Stroke(1.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(felt, Color(0xff130f10), style = Stroke(rim * 2))
+        drawPath(felt, Color(0xff533226), style = Stroke(rim * 1.7f))
+        drawPath(felt, Brush.radialGradient(listOf(Color(0xff248e70), Color(0xff0b6954), Color(0xff04332e)),
+            center, w * .51f))
+        drawPath(felt, Gold.copy(.72f), style = Stroke(1.dp.toPx()))
     }
 }
 
@@ -246,14 +257,13 @@ private fun Badge(text: String, fill: Color, modifier: Modifier) {
 }
 
 @Composable
-private fun Opponent(room: RoomView, round: RoundView, seat: SeatView, launches: Launches, modifier: Modifier) {
+private fun Opponent(room: RoomView, round: RoundView, seat: SeatView, launches: Launches) {
     val side = position(round.mySeat, seat.seat)
     val onLeft = side == Position.LEFT
-    Row(modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (onLeft) Arrangement.Start else Arrangement.End) {
+    Row(Modifier.width(OPPONENT_WIDTH).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
         val info = @Composable {
             Column(Modifier.weight(1f), horizontalAlignment = if (onLeft) Alignment.Start else Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Player(room, round, seat)
                 WonMark(seat)
                 Spacer(Modifier.height(2.dp))
@@ -527,7 +537,7 @@ private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: L
     LaunchedEffect(round.roundNo) { dealing.animateTo(1f, tween(800, easing = LinearEasing)) }
     val arrival = remember(round.roundNo, round.wallRemaining) { Animatable(if (drawn) 0f else 1f) }
     LaunchedEffect(arrival) { arrival.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
-    Row(Modifier.height(82.dp), verticalAlignment = Alignment.Bottom,
+    Row(Modifier.height(HAND_HEIGHT), verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterHorizontally)) {
         if (self.melds.isNotEmpty()) {
             Melds(round.roundNo, self.melds, round.addingTile(self), 42.dp, Modifier.weight(1f, fill = false).padding(bottom = 4.dp))
@@ -547,7 +557,7 @@ private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: L
                 launches[Position.BOTTOM] = place[0] + if (dragged) drag.offset else Offset.Zero
                 act(discard)
             }
-            Box(Modifier.zIndex(if (dragged) 1f else 0f).height(82.dp).launchPoint(place).drop {
+            Box(Modifier.zIndex(if (dragged) 1f else 0f).height(HAND_HEIGHT).launchPoint(place).drop {
                 if (fresh && dealing.value == 1f) arrival.value
                 else (dealing.value * (tiles.size + 5) - index).div(5).coerceIn(0f, 1f)
             }.dragOut(drag, index, canDiscard, throwOut).clickable(enabled = canDiscard) {
