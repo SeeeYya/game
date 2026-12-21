@@ -166,7 +166,25 @@ class RoundTest {
     }
 
     @Test
-    fun huBeatsPengAndPlayResumesAfterShooter() {
+    fun singleDiscardWinResumesAfterWinner() {
+        val round = playing(LinshuiScoring, "9w")
+        round.discard(0, "5w")
+        round.play(2, Action.Hu)
+        val events = round.play(1, Action.Peng)
+
+        val win = assertIs<RoundEvent.Won>(events.first()).wins.single()
+        assertEquals(0, win.fromSeat)
+        assertEquals(2, win.seat)
+        assertEquals(RoundEvent.Drew(3), events.last())
+        val view = round.view(3)
+        assertEquals(3, view.currentSeat)
+        assertEquals(listOf(3), view.waitingFor)
+        assertEquals(tile("9w"), view.myDrawn)
+        assertEquals(RoundEvent.Discarded(3, tile("9w")), round.discard(3, "9w").first())
+    }
+
+    @Test
+    fun multipleWinsBeatPengAndPlayResumesAfterShooter() {
         val round = playing(TestEvaluator { 5 }, "9w")
         round.discard(0, "5w")
         round.play(3, Action.Hu)
