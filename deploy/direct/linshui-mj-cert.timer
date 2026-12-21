@@ -1,0 +1,11 @@
+# IP 证书有效期约 6 天，每天检查两次，失败后仍有多次重试机会。
+[Unit]
+Description=Check linshui-mj TLS certificate twice a day
+
+[Timer]
+OnCalendar=*-*-* 04,16:20:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

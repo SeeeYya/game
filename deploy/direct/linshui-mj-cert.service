@@ -1,0 +1,12 @@
+# 签发或续期公网 IP 证书。未到续期时间时直接退出，换了新证书才 reload nginx。
+[Unit]
+Description=Renew TLS certificate for linshui-mj direct access
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/lego/lego run --accept-tos --account-id linshui-mj --domains 8.134.134.53 --profile shortlived --key-type EC256 --http --http.webroot /var/www/acme --path /var/lib/lego --log.format text --deploy-hook "systemctl reload nginx"
+TimeoutStartSec=20min
+Nice=10
+MemoryMax=128M

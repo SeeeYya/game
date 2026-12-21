@@ -8,6 +8,7 @@
 | `deploy/compose.yaml` | 正式部署：`game-server`（不映射宿主机端口）和 `cloudflared`（`tunnel` profile） |
 | `deploy/compose.dev.yaml` | 开发覆盖：映射宿主机 `0.0.0.0:18300`，开启机器人 |
 | `deploy/compose.prod.yaml` | 远程生产覆盖，绑定 `127.0.0.1:18300`，限制内存 320 MiB，关闭机器人 |
+| `deploy/direct/` | 公网 IP 直连入口：nginx 站点、证书续期的 systemd service 和 timer，见第 10 节 |
 | `deploy/.env.example` | 全部配置变量及说明，复制为 `deploy/.env` 使用 |
 | `deploy/data/` | 持久卷，SQLite 数据库 `mj.db` 所在目录（不入库） |
 | `tools/*.sh` | 运维脚本，可在任意目录调用 |
@@ -180,7 +181,7 @@ cd .. && tools/logs.sh cloudflared   # 出现 "Registered tunnel connection" 即
 
 ### 5.4 网络实测
 
-按 README 第 6 节第 3、4 条，用不同运营商真机测试并记录往返延迟中位数和 95 分位、断线次数、恢复耗时。若 95 分位超过 500 毫秒，评估切换到大陆反向代理直连（沿用同一域名和 HTTPS/WSS 协议，客户端只需改登录页地址）。
+按 README 第 6 节第 3、4 条，用不同运营商真机测试并记录往返延迟中位数和 95 分位、断线次数、恢复耗时。若 95 分位超过 500 毫秒，改用第 10 节的公网 IP 直连。App 更换服务器地址时会清除登录凭据，已注册的玩家需用新邀请码重新注册。
 
 ## 6. 升级与回滚
 
@@ -282,3 +283,38 @@ tools/backup-remote.sh user@example "$HOME/mj-backups"
 ```cron
 30 4 * * * /path/to/repo/tools/backup-remote.sh user@example /path/to/mj-backups >> /path/to/mj-remote-backup.log 2>&1
 ```
+
+## 10. 公网 IP 直连（HTTPS，不经 Cloudflare）
+
+拓扑：手机 → `https://8.134.134.53:18443` → 宿主机 nginx → `http://127.0.0.1:18300` → `game-server`。不需要域名，`game-server` 仍只绑定 `127.0.0.1`，可与 Tunnel 并存。App 登录页填 `https://8.134.134.53:18443`，或用 `tools/build-apk.sh https://8.134.134.53:18443` 打成默认地址。
+
+证书由 Let's Encrypt 的 `shortlived` profile 签发，直接签给公网 IP，有效期约 6 天。验证走 HTTP-01，因此安全组除 TCP 18443 外，TCP 80 也须对所有来源开放。
+
+| 服务器上的位置 | 内容 |
+| --- | --- |
+| `/etc/nginx/sites-available/linshui-mj` | `deploy/direct/linshui-mj.nginx`，在 `sites-enabled` 中有软链接 |
+| `/etc/systemd/system/linshui-mj-cert.{service,timer}` | `deploy/direct/` 中的同名文件，每天检查两次，换了新证书才 reload nginx |
+| `/opt/lego/lego` | lego v5.10.3 官方程序，下载后须核对 sha256 |
+| `/var/lib/lego/` | ACME 账号、证书和私钥，仅 root 可读 |
+| `/var/www/acme/` | HTTP-01 验证文件目录 |
+
+80 端口的现有站点（`r15-test`）里加了一条规则，换服务器时要在对应的 80 端口站点中同样添加：
+
+```nginx
+location ^~ /.well-known/acme-challenge/ {
+    root /var/www/acme;
+    default_type text/plain;
+}
+```
+
+换服务器时把 `deploy/direct/` 中的 IP 全部替换。先放好验证路径和 lego，执行 `systemctl start linshui-mj-cert` 签出证书，再启用 nginx 站点，否则 `nginx -t` 会因证书不存在而失败。这台 nginx 还服务于其他项目，修改后先 `sudo nginx -t`，通过后只用 `reload`。
+
+检查证书和续期：
+
+```bash
+systemctl list-timers linshui-mj-cert.timer
+sudo journalctl -u linshui-mj-cert -n 30
+echo | openssl s_client -connect 8.134.134.53:18443 2>/dev/null | openssl x509 -noout -enddate
+```
+
+所有玩家同时无法登录而服务健康时，先看证书是否过期。停用直连时删除 `sites-enabled/linshui-mj` 软链接并 reload nginx，再执行 `sudo systemctl disable --now linshui-mj-cert.timer`。
