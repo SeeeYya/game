@@ -96,7 +96,9 @@ object LinshuiScoring : HandEvaluator {
         }
         val selfDraw = WinEvent.SELF_DRAW in input.events ||
             input.events.any { it in LinshuiFan.IMPLIES_SELF_DRAW }
-        val ctx = Ctx(input, held, flush, selfDraw)
+        // 卡、边、吊只在去掉胡张后仅听这一张时计；金钩钓不计卡边吊，无需枚举。
+        val singleWait = melds.size < 4 && waitCount(concealed, held, win, input.missingSuit) == 1
+        val ctx = Ctx(input, held, flush, selfDraw, singleWait)
 
         // 候选按固定顺序产生，只在严格更高时替换，保证相同输入相同输出。
         var best: HandScore? = null
@@ -197,7 +199,35 @@ object LinshuiScoring : HandEvaluator {
         val held: IntArray,
         val flush: Flush,
         val selfDraw: Boolean,
+        /** 去掉胡张后的十三张只听一种牌。 */
+        val singleWait: Boolean,
     )
+
+    /**
+     * 去掉胡张后的十三张能胡的牌种数（含七对）。与查叫一致，本人手牌和牌组中
+     * 已有四张的牌不算听口，定缺门的牌不算听口。
+     */
+    private fun waitCount(concealed: IntArray, held: IntArray, win: Int, missingSuit: Suit): Int {
+        val hand = concealed.copyOf()
+        hand[win]--
+        val sevenPairsAllowed = hand.sum() == 13
+        var n = 0
+        for (id in 0 until KINDS) {
+            val heldBefore = if (id == win) held[id] - 1 else held[id]
+            if (Tile(id).suit == missingSuit || heldBefore >= Tile.COPIES) continue
+            hand[id]++
+            if (isComplete(hand, sevenPairsAllowed)) n++
+            hand[id]--
+        }
+        return n
+    }
+
+    private fun isComplete(c: IntArray, sevenPairsAllowed: Boolean): Boolean {
+        if (sevenPairsAllowed && c.all { it % 2 == 0 }) return true
+        var found = false
+        decompose(c, 0, false, ArrayList()) { found = true }
+        return found
+    }
 
     private fun basePattern(core: String, regular: String, flush: Flush): String = when (flush) {
         Flush.NONE -> regular
@@ -254,8 +284,8 @@ object LinshuiScoring : HandEvaluator {
             items += ScoreItem("门清", LinshuiFan.MEN_QING, if (melds.isEmpty()) "无碰杠" else "仅暗杠")
         }
 
-        // 卡、边、吊至多一项；金钩钓已含单吊。
-        if (!jinGouDiao) kaBianDiao(winGroup, win)?.let(items::add)
+        // 卡、边、吊至多一项，且只听这一张时才计；金钩钓已含单吊。
+        if (!jinGouDiao && ctx.singleWait) kaBianDiao(winGroup, win)?.let(items::add)
 
         addEventItems(ctx, items)
 
