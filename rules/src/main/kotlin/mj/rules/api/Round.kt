@@ -45,7 +45,7 @@ data class RoundSetup(
     val ruleVersion: String = RULE_VERSION,
 )
 
-/** 公开事件，不含任何暗牌信息，服务端可原样广播给四家用于动画和日志。 */
+/** 公开事件，除局末 [RoundEvent.Ended] 亮出四家手牌外不含暗牌信息，服务端可原样广播给四家用于动画和日志。 */
 @Serializable
 sealed interface RoundEvent {
     @Serializable @SerialName("dealt") data class Dealt(val dealer: Int) : RoundEvent
@@ -77,6 +77,10 @@ data class Payment(val from: Int, val to: Int, val amount: Int, val reason: Stri
 @Serializable
 data class ChaJiaoRecord(val seat: Int, val fan: Int, val tile: Tile?, val score: HandScore?)
 
+/** 局末亮出的一家手牌。tiles 已排序，不含胡张，胡张见 [WinRecord.tile]。 */
+@Serializable
+data class FinalHand(val tiles: List<Tile>, val melds: List<Meld>, val missingSuit: Suit)
+
 @Serializable
 data class RoundResult(
     val roundNo: Int,
@@ -87,6 +91,8 @@ data class RoundResult(
     /** 四家本局净分，和为 0。 */
     val net: List<Int>,
     val nextDealer: Int,
+    /** 长度 4，按座位，用于复盘。此字段加入前保存的牌局为空。 */
+    val hands: List<FinalHand> = emptyList(),
 )
 
 @Serializable

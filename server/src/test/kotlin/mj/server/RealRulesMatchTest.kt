@@ -52,6 +52,7 @@ class RealRulesMatchTest {
                 assertEquals(n, view.history.size)
                 val result = view.history.last()
                 assertEquals(0, result.net.sum())
+                assertEquals(4, result.hands.size)
                 // 每笔收付都能对上本局净分。
                 val fromPayments = IntArray(4)
                 result.payments.forEach { fromPayments[it.from] -= it.amount; fromPayments[it.to] += it.amount }

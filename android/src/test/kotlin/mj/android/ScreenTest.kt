@@ -61,10 +61,25 @@ class ScreenTest {
     @Test fun lobby() = capture("lobby", Fixtures.state)
     @Test fun waiting() = room("waiting", Fixtures.waiting)
     @Test fun dingQue() = room("dingque", Fixtures.playing(Fixtures.dingQue))
+    @Test fun dingQueChosen() = room("dingque-chosen", Fixtures.playing(Fixtures.dingQueChosen))
     @Test fun actions() = room("actions", Fixtures.playing(Fixtures.actions))
     @Test fun responding() = room("responding", Fixtures.playing(Fixtures.responding))
     @Test fun drawn() = room("drawn", Fixtures.playing(Fixtures.drawn))
     @Test fun other() = room("other-turn", Fixtures.playing(Fixtures.other))
+    /** 牌局进行中打开战绩，默认停在上一局。 */
+    @Test fun lastRound() {
+        val room = Fixtures.playing(Fixtures.other.copy(roundNo = 2)).copy(roundNo = 2, history = listOf(Fixtures.result))
+        val state = Fixtures.state.copy(roomId = room.roomId, room = room)
+        show({ state }) {
+            settle(SETTLE)
+            drag(640f, 23f, 640f, 23f)
+            settle(SETTLE)
+            save("screenshots/last-round.png")
+            drag(560f, 340f, 560f, 120f)
+            settle(SETTLE)
+            save("screenshots/last-round-details.png")
+        }
+    }
     @Test fun settlement() = room("settlement", Fixtures.settlement)
     @Test fun lastRoundVoting() = room("extend-pending", Fixtures.settlement.copy(
         totalRounds = 2, extend = ExtendVote(0, 8, listOf(true, null, true, null)),

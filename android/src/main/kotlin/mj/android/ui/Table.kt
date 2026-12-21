@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlin.math.ceil
 import mj.android.net.name
 import mj.android.net.net
@@ -36,12 +37,28 @@ enum class Position { BOTTOM, RIGHT, TOP, LEFT }
 
 fun position(mySeat: Int, seat: Int) = Position.entries[(seat - mySeat + SEATS) % SEATS]
 
-internal fun RoundView.handWithDrawnLast(): List<Tile> {
+/**
+ * 手牌从左到右的分组，组间留空。缺门牌整组放在最右，刚摸的牌单独成组：
+ * 摸到缺门牌时排在最末，否则排在缺门牌左侧。
+ */
+internal fun RoundView.handGroups(): List<List<Tile>> {
     val tiles = myHand.toMutableList()
     // 补杠响应结束前，规则层仍把第四张记在手牌中。桌面上它已移到碰牌旁。
     if (robSeat == mySeat) robTile?.let { tiles.remove(it) }
-    myDrawn?.let { if (tiles.remove(it)) tiles.add(it) }
-    return tiles
+    val drawn = listOfNotNull(myDrawn?.takeIf { tiles.remove(it) })
+    val missingSuit = seats.first { it.seat == mySeat }.missingSuit
+    val (missing, kept) = tiles.partition { it.suit == missingSuit }
+    val groups = if (drawn.any { it.suit == missingSuit }) listOf(kept, missing, drawn) else listOf(kept, drawn, missing)
+    return groups.filter { it.isNotEmpty() }
+}
+
+/** 推荐定缺的花色：张数最少的一门，张数相同时取对子和搭子最少的一门。 */
+internal fun recommendedMissingSuit(hand: List<Tile>): Suit {
+    fun links(tiles: List<Tile>) = tiles.indices.sumOf { i ->
+        tiles.drop(i + 1).sumOf { (3 - abs(it.rank - tiles[i].rank)).coerceAtLeast(0) }
+    }
+    val suits = Suit.NUMBERED.associateWith { suit -> hand.filter { it.suit == suit } }
+    return Suit.NUMBERED.minWith(compareBy({ suits.getValue(it).size }, { links(suits.getValue(it)) }))
 }
 
 private fun RoundView.addingTile(seat: SeatView) = robTile.takeIf { robSeat == seat.seat }
@@ -401,13 +418,14 @@ private fun Pointer(modifier: Modifier) {
 @Composable
 private fun DingQue(round: RoundView, enabled: Boolean, modifier: Modifier, act: (Action) -> Unit) {
     val suits = round.legal.filterIsInstance<Action.DingQue>()
-    val counts = suits.associateWith { option -> round.myHand.count { it.suit == option.suit } }
-    val fewest = counts.values.min()
+    val recommended = recommendedMissingSuit(round.myHand)
     Row(modifier.pop(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         BrushText("定缺", 30, Color(0xfffff3b0), Color(0xff5a3512))
         suits.forEach { option ->
+            val count = round.myHand.count { it.suit == option.suit }
+            val best = option.suit == recommended
             RoundButton(option.suit.label, option.suit.tint, 58.dp, 32, enabled, "定缺${option.suit.label}",
-                attention = counts[option] == fewest, note = "${counts[option]} 张") { act(option) }
+                attention = best, note = if (best) "推荐 $count 张" else "$count 张") { act(option) }
         }
     }
 }
@@ -495,9 +513,15 @@ private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: L
     // 手牌或决策变化后重建，未完成的拖动随之作废。
     val drag = remember(round.roundNo, round.decisionId, round.myHand, line) { HandDrag(line) }
     drag.Settle(enabled)
-    val tiles = round.handWithDrawnLast()
+    val groups = round.handGroups()
+    val tiles = groups.flatten()
+    val gaps = groups.runningFold(0) { start, group -> start + group.size }.drop(1)
     val missing = tiles.any { it.suit == self.missingSuit }
-    val drawn = round.myDrawn != null && round.myDrawn != round.addingTile(self)
+    val drawnTile = round.myDrawn.takeIf { it != round.addingTile(self) }
+    val drawn = drawnTile != null
+    val drawnIndex = drawnTile?.let { new ->
+        tiles.indexOfLast { (it.suit == self.missingSuit) == (new.suit == self.missingSuit) }
+    }
     // 开局从左到右依次落牌，中途回到牌桌时直接显示。
     val dealing = remember(round.roundNo) { Animatable(if (round.phase == Phase.DING_QUE) 0f else 1f) }
     LaunchedEffect(round.roundNo) { dealing.animateTo(1f, tween(800, easing = LinearEasing)) }
@@ -510,8 +534,8 @@ private fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launches: L
             Spacer(Modifier.width(10.dp))
         }
         tiles.forEachIndexed { index, tile ->
-            val fresh = drawn && index == tiles.lastIndex
-            if (fresh) Spacer(Modifier.width(12.dp))
+            val fresh = index == drawnIndex
+            if (index in gaps) Spacer(Modifier.width(12.dp))
             val discard = Action.Discard(tile)
             val dim = missing && tile.suit != self.missingSuit
             val canDiscard = enabled && !dim && discard in round.legal

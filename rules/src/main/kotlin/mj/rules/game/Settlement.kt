@@ -1,6 +1,7 @@
 package mj.rules.game
 
 import mj.rules.api.ChaJiaoRecord
+import mj.rules.api.FinalHand
 import mj.rules.api.HandEvaluator
 import mj.rules.api.Payment
 import mj.rules.api.RoundResult
@@ -35,7 +36,14 @@ internal fun State.settle(evaluator: HandEvaluator): RoundResult {
     // 暂定：多次一炮多响取最后一次，抢杠多人胡也按一炮多响处理。
     val multiple = wins.groupBy { it.order }.values.lastOrNull { it.size > 1 }
     val nextDealer = multiple?.first()?.fromSeat ?: wins.firstOrNull()?.seat ?: setup.dealer
-    return RoundResult(setup.roundNo, wins.toList(), chaJiao, payments.toList(), net, nextDealer)
+    return RoundResult(setup.roundNo, wins.toList(), chaJiao, payments.toList(), net, nextDealer, finalHands())
+}
+
+private fun State.finalHands() = players.mapIndexed { seat, player ->
+    // 自摸的胡张仍在手牌中，点炮和抢杠的不在，统一为不含胡张。
+    val selfDrawn = wins.find { it.seat == seat && it.fromSeat == null }?.tile
+    val tiles = player.hand.sorted()
+    FinalHand(if (selfDrawn == null) tiles else tiles - selfDrawn, player.melds.toList(), checkNotNull(player.missing))
 }
 
 private fun State.checkTing(evaluator: HandEvaluator): List<ChaJiaoRecord> {

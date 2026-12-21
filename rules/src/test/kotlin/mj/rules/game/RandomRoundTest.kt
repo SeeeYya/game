@@ -73,6 +73,15 @@ class RandomRoundTest {
             }
             assertEquals(net, result.net)
             check(result.wins.size == 3 || round.view(0).wallRemaining == 0)
+            for ((seat, final) in result.hands.withIndex()) {
+                val view = round.view(seat)
+                val win = result.wins.find { it.seat == seat }
+                assertEquals(view.seats[seat].melds, final.melds)
+                assertEquals(view.seats[seat].missingSuit, final.missingSuit)
+                assertEquals(13, final.tiles.size + final.melds.size * 3, "seed=$seed")
+                assertEquals(view.myHand, if (win != null && win.fromSeat == null) (final.tiles + win.tile).sorted() else final.tiles)
+            }
+            assertEquals(SEATS, result.hands.size)
         }
     }
 

@@ -29,7 +29,13 @@ internal object Fixtures {
         listOf(ChaJiaoRecord(0, 8, tile("3p"), HandScore("清一色", listOf(ScoreItem("清一色", 8)), 8)),
             ChaJiaoRecord(2, 0, null, null), ChaJiaoRecord(3, 0, null, null)),
         listOf(Payment(2, 1, 15, "点炮"), Payment(2, 0, 8, "查叫补差"), Payment(3, 0, 8, "查叫补差")),
-        listOf(16, 15, -23, -8), 1)
+        listOf(16, 15, -23, -8), 1,
+        listOf(
+            FinalHand(Tiles.parse("1245678999p"), listOf(Meld(MeldKind.PENG, tile("5p"), 2)), Suit.WAN),
+            FinalHand(Tiles.parse("1122334455669w"), emptyList(), Suit.TIAO),
+            FinalHand(Tiles.parse("1369s 2479p 11223z"), emptyList(), Suit.WAN),
+            FinalHand(Tiles.parse("788w 1248s 133z"), listOf(Meld(MeldKind.AN_GANG, tile("7s"))), Suit.TONG),
+        ))
     val settlement = room.copy(
         roundNo = 2, status = RoomStatus.BETWEEN_ROUNDS,
         seats = room.seats.mapIndexed { i, s -> s?.copy(total = result.net[i] * 2, ready = false) },
@@ -56,6 +62,12 @@ internal object Fixtures {
         Tiles.parse("12347w 236s 459p 123z"), null,
         players.indices.map { SeatView(it, if (it == 0) 14 else 13, emptyList(), emptyList(), null, it == 1, null) },
         null, null, Suit.NUMBERED.map { Action.DingQue(it) }, listOf(0, 2, 3), false, emptyList(), null)
+
+    /** 本人已选定缺条，等待其他玩家。 */
+    val dingQueChosen = dingQue.copy(
+        seats = dingQue.seats.map { if (it.seat == 0) it.copy(missingSuit = Suit.TIAO, dingQueChosen = true) else it },
+        legal = emptyList(), waitingFor = listOf(2, 3),
+    )
 
     val actions = dingQue.copy(
         phase = Phase.PLAYING, decisionId = 24, wallRemaining = 38, currentSeat = 3,

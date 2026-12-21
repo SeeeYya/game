@@ -5,9 +5,10 @@ import mj.android.net.*
 import mj.android.ui.Position
 import mj.android.ui.WAITING_OTHERS
 import mj.android.ui.faces
-import mj.android.ui.handWithDrawnLast
+import mj.android.ui.handGroups
 import mj.android.ui.hint
 import mj.android.ui.position
+import mj.android.ui.recommendedMissingSuit
 import mj.rules.api.*
 import mj.shared.*
 
@@ -241,8 +242,8 @@ class ClientTest {
         val meld = view.seats[3].melds.single()
         assertEquals(Tiles.parse("3333w"), meld.faces(view.robTile))
         val mine = view.copy(mySeat = 3, myHand = Tiles.parse("345678w 123s 11z"), myDrawn = view.robTile)
-        assertEquals(Tiles.parse("45678w 123s 11z"), mine.handWithDrawnLast())
-        assertEquals(view.myHand, view.handWithDrawnLast())
+        assertEquals(listOf(Tiles.parse("45678w 123s 11z")), mine.handGroups())
+        assertEquals(listOf(view.myHand), view.handGroups())
     }
 
     @Test fun immediateRetryThenExponentialBackoffWithCap() {
@@ -261,9 +262,28 @@ class ClientTest {
 
     @Test fun separatesExactlyOneCopyOfDrawnTile() {
         val hand = Tiles.parse("111w 234s 345p 1123z")
-        val view = Fixtures.drawn.copy(myHand = hand, myDrawn = hand.first())
-        assertEquals(hand.drop(1) + hand.first(), view.handWithDrawnLast())
-        assertEquals(hand, view.copy(myDrawn = null).handWithDrawnLast())
+        val view = Fixtures.dingQue.copy(myHand = hand, myDrawn = hand.first())
+        assertEquals(listOf(hand.drop(1), hand.take(1)), view.handGroups())
+        assertEquals(listOf(hand), view.copy(myDrawn = null).handGroups())
+    }
+
+    @Test fun movesMissingSuitToTheRight() {
+        // 本人缺筒。
+        val view = Fixtures.drawn.copy(myHand = Tiles.parse("12w 468p 3s 1z"), myDrawn = null)
+        fun groups(vararg codes: String) = codes.map(Tiles::parse)
+        assertEquals(groups("12w 3s 1z", "468p"), view.handGroups())
+        assertEquals(groups("12w 3s 1z", "48p", "6p"), view.copy(myDrawn = Tiles.parse("6p").single()).handGroups())
+        assertEquals(groups("12w 1z", "3s", "468p"), view.copy(myDrawn = Tiles.parse("3s").single()).handGroups())
+        assertEquals(groups("12w 1z"), view.copy(myHand = Tiles.parse("12w 1z")).handGroups())
+    }
+
+    @Test fun recommendsOneMissingSuit() {
+        fun recommend(hand: String) = recommendedMissingSuit(Tiles.parse(hand))
+        assertEquals(Suit.TONG, recommend("12345w 123s 19p 123z"))
+        assertEquals(Suit.WAN, recommend("123456s 1234567p"))
+        // 同为三张时留下搭子和对子多的一门。
+        assertEquals(Suit.TONG, recommend("12347w 236s 159p 123z"))
+        assertEquals(Suit.TIAO, recommend("12347w 159s 336p 123z"))
     }
 
     @Test fun convertsAndValidatesAddresses() {
