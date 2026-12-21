@@ -35,6 +35,7 @@ fun GameApp(
     dismiss: () -> Unit,
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
+    setMusicEnabled: (Boolean) -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
@@ -50,7 +51,7 @@ fun GameApp(
                     if (state.room?.status != RoomStatus.PLAYING) Landscape()
                     if (state.player == null) Login(state, login, restore)
                     else Home(state, send, play, logout, showHistory, backFromHistory,
-                        setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
+                        setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
                     state.notice?.let { message ->
                         LaunchedEffect(message) {
                             delay(4200)
@@ -74,6 +75,7 @@ private fun Home(
     logout: (String) -> Unit,
     showHistory: (String?) -> Unit,
     backFromHistory: () -> Unit,
+    setMusicEnabled: (Boolean) -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
@@ -171,7 +173,7 @@ private fun Home(
     }
     settings?.let {
         Settings(state, it, logout, { page -> settings = page },
-            setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
+            setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
     }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
 }

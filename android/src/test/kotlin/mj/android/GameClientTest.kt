@@ -139,6 +139,23 @@ class GameClientTest {
         }
     }
 
+    @Test fun musicDefaultsOnAndSurvivesLogoutAndRestart() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            assertTrue(client.state.value.musicEnabled)
+            client.setMusicEnabled(false)
+            client.logout()
+            assertFalse(client.state.value.musicEnabled)
+            assertTrue(client.state.value.soundEnabled)
+        }
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val client = ViewModelProvider(activity.get())[GameClient::class.java]
+            assertFalse(client.state.value.musicEnabled)
+            client.setMusicEnabled(true)
+            assertTrue(Prefs(activity.get()).musicEnabled)
+        }
+    }
+
     @Test fun voiceAndVibrationSurviveLogoutAndRestart() {
         fun checkSettings(client: GameClient) {
             assertFalse(client.state.value.voiceEnabled)

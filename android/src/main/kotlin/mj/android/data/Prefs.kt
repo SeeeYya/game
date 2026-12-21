@@ -13,6 +13,9 @@ class Prefs(context: Context) {
     val server: String get() = prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER_URL
     val auth: AuthResponse?
         get() = prefs.getString("auth", null)?.let { MjJson.decodeFromString<AuthResponse>(it) }
+    var musicEnabled: Boolean
+        get() = prefs.getBoolean("musicEnabled", true)
+        set(value) { prefs.edit().putBoolean("musicEnabled", value).apply() }
     var soundEnabled: Boolean
         get() = prefs.getBoolean("soundEnabled", true)
         set(value) { prefs.edit().putBoolean("soundEnabled", value).apply() }

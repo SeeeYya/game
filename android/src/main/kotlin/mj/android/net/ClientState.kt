@@ -48,6 +48,7 @@ data class ClientState(
     val diagnostics: NetworkDiagnostics = NetworkDiagnostics(),
     val events: List<TableEvent> = emptyList(),
     val finale: Finale? = null,
+    val musicEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
     val voiceEnabled: Boolean = true,
     val voice: Voice = Voice.FEMALE,

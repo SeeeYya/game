@@ -33,12 +33,16 @@ class MainActivity : ComponentActivity() {
                 playTableSounds(applicationContext, client.state)
             }
         }
+        val music = BackgroundMusic(applicationContext)
+        lifecycleScope.launch(Dispatchers.Default) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { music.play(client.state) }
+        }
         setContent {
             val state by client.state.collectAsStateWithLifecycle()
             GameApp(
                 state, client::send, client::play, client::login, client::restore, client::logout,
-                client::dismissNotice, client::showHistory, client::backFromHistory, client::setSoundEnabled,
-                client::setVoiceEnabled, client::setVoice, client::setVibrationEnabled,
+                client::dismissNotice, client::showHistory, client::backFromHistory, client::setMusicEnabled,
+                client::setSoundEnabled, client::setVoiceEnabled, client::setVoice, client::setVibrationEnabled,
             )
         }
     }

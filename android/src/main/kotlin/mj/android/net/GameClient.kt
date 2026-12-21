@@ -54,7 +54,8 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         }
     }
     private fun initialState(server: String, connection: Connection) = ClientState(
-        server, connection, soundEnabled = prefs.soundEnabled, voiceEnabled = prefs.voiceEnabled,
+        server, connection, musicEnabled = prefs.musicEnabled,
+        soundEnabled = prefs.soundEnabled, voiceEnabled = prefs.voiceEnabled,
         voice = prefs.voice, vibrationEnabled = prefs.vibrationEnabled,
     )
 
@@ -118,6 +119,11 @@ class GameClient(app: Application) : AndroidViewModel(app) {
         outgoing = null
         prefs.save(server, null)
         resetSession(server, Connection.OFFLINE)
+    }
+
+    fun setMusicEnabled(enabled: Boolean) {
+        prefs.musicEnabled = enabled
+        mutable.update { it.copy(musicEnabled = enabled) }
     }
 
     fun setSoundEnabled(enabled: Boolean) {

@@ -37,6 +37,7 @@ internal fun Settings(
     page: SettingsPage,
     logout: (String) -> Unit,
     onPage: (SettingsPage?) -> Unit,
+    setMusicEnabled: (Boolean) -> Unit,
     setSoundEnabled: (Boolean) -> Unit,
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
@@ -65,7 +66,11 @@ internal fun Settings(
             } else {
                 Field("服务器地址", address, { address = it }, keyboard = KeyboardType.Uri)
                 Column {
-                    SettingSwitch("音效", state.soundEnabled, setSoundEnabled)
+                    // 两项并排，保证手机横屏时底部按钮不用滚动就能看到。
+                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                        SettingSwitch("背景音乐", state.musicEnabled, setMusicEnabled, Modifier.weight(1f))
+                        SettingSwitch("音效", state.soundEnabled, setSoundEnabled, Modifier.weight(1f))
+                    }
                     SettingSwitch("语音", state.voiceEnabled, setVoiceEnabled)
                     VoiceChoice(state.voice, state.voiceEnabled, setVoice)
                     SettingSwitch("震动", state.vibrationEnabled, setVibrationEnabled)
@@ -84,9 +89,9 @@ internal fun Settings(
 }
 
 @Composable
-private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> Unit) {
+private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(checked, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
     ) {
