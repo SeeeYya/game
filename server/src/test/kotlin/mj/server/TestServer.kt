@@ -1,6 +1,8 @@
 package mj.server
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
@@ -13,11 +15,14 @@ import io.ktor.client.call.body
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mj.rules.api.RoundFactory
 import mj.shared.AuthResponse
@@ -53,23 +58,37 @@ internal fun serve(
     block: suspend TestServer.() -> Unit,
 ) = testApplication {
     application { gameServer(config, factory) }
-    val http = createClient {
-        install(WebSockets)
-        install(ContentNegotiation) { json(MjJson) }
-    }
-    val server = TestServer(http)
+    val http = createClient { protocol() }
+    TestServer(http).run(block)
+}
+
+/** 真实的 Netty 端口加安装包所用的 OkHttp 引擎，用于验证压缩等只在网络上生效的行为。 */
+internal fun serveNetty(config: Config, factory: RoundFactory, block: suspend TestServer.() -> Unit) = runBlocking {
+    val engine = embeddedServer(Netty, port = 0, host = "127.0.0.1") { gameServer(config, factory) }.start()
     try {
-        server.block()
+        val port = engine.engine.resolvedConnectors().single().port
+        HttpClient(OkHttp) { protocol() }.use { TestServer(it, "127.0.0.1:$port").run(block) }
     } finally {
-        server.sockets.forEach { it.close() }
+        engine.stop(0, 5_000)
     }
 }
 
-internal class TestServer(val http: HttpClient) {
+private fun HttpClientConfig<*>.protocol() {
+    install(WebSockets)
+    install(ContentNegotiation) { json(MjJson) }
+}
+
+internal class TestServer(val http: HttpClient, val host: String = "localhost") {
     val sockets = mutableListOf<Socket>()
 
+    suspend fun run(block: suspend TestServer.() -> Unit) = try {
+        block()
+    } finally {
+        sockets.forEach { it.close() }
+    }
+
     suspend inline fun <reified T> post(path: String, data: T, admin: String? = null): HttpResponse =
-        http.post("/api/$path") {
+        http.post("http://$host/api/$path") {
             contentType(ContentType.Application.Json)
             if (admin != null) header("X-Admin-Token", admin)
             setBody(data)
@@ -82,7 +101,7 @@ internal class TestServer(val http: HttpClient) {
         post("redeem", RedeemRequest(invite(), name, 7)).body<AuthResponse>()
 
     suspend fun open(auth: AuthResponse, roomId: String? = null): Socket {
-        val socket = http.webSocketSession("/ws?token=${auth.token}")
+        val socket = http.webSocketSession("ws://$host/ws?token=${auth.token}")
         sockets.add(socket)
         val welcome = assertIs<ServerMsg.Welcome>(socket.next())
         assertEquals(auth.player, welcome.player)

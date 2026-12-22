@@ -71,4 +71,26 @@ class RealRulesMatchTest {
             assertEquals(0, last.seats.sumOf { it!!.total })
         }
     }
+
+    /** 与安装包相同的客户端走真实网络：连续压缩的牌桌逐条解得开，中途重连后重新开始压缩。 */
+    @Test
+    fun compressedMatchSurvivesReconnect() = withDatabase { config ->
+        serveNetty(config, rules) {
+            fun Socket.assertCompressed() = assertEquals(
+                "permessage-deflate; client_no_context_takeover",
+                call.response.headers["Sec-WebSocket-Extensions"]?.trim(),
+            )
+            val auth = account()
+            val first = open(auth)
+            first.assertCompressed()
+            val room = first.create(4)
+            first.addBots(3)
+            repeat(2) { assertEquals(it + 1, first.playRound().history.size) }
+
+            val second = open(auth, room.roomId)
+            second.assertCompressed()
+            assertEquals(2, second.room().history.size)
+            repeat(2) { assertEquals(it + 3, second.playRound().history.size) }
+        }
+    }
 }

@@ -45,7 +45,8 @@ class Player {
         this.socket = new WebSocket(origin.replace('http:', 'ws:') + '/ws?token=' + encodeURIComponent(token))
         this.socket.onmessage = event => this.receive(JSON.parse(event.data))
         this.socket.onclose = () => assert(closing, '压测期间 WebSocket 提前关闭')
-        this.socket.onerror = () => { throw new Error('WebSocket 连接失败') }
+        // 收尾时服务端偶尔不回关闭帧就断开，同样会触发 error，此时结果已校验完毕。
+        this.socket.onerror = () => assert(closing, 'WebSocket 连接失败')
     }
 
     send(message) {

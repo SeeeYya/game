@@ -22,6 +22,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
+import io.ktor.websocket.extensionOrNull
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,8 @@ import mj.server.db.Database
 import mj.server.db.RoomStore
 import mj.server.room.RoomManager
 import mj.server.ws.Client
+import mj.server.ws.MAX_MESSAGE_BYTES
+import mj.server.ws.MessageCompression
 import mj.shared.ApiError
 import mj.shared.ClientMsg
 import mj.shared.CreateInvitesRequest
@@ -73,7 +76,8 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
     install(WebSockets) {
         pingPeriodMillis = 15_000
         timeoutMillis = 45_000
-        maxFrameSize = 64 * 1024L
+        maxFrameSize = MAX_MESSAGE_BYTES.toLong()
+        extensions { install(MessageCompression) }
     }
     install(StatusPages) {
         exception<RequestError> { call, e ->
@@ -146,6 +150,7 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
                 }
             } finally {
                 writer.cancel()
+                extensionOrNull(MessageCompression)?.close()
                 // 停服时会话的 finally 可能晚于 ApplicationStopped。清理任务随服务停止，
                 // 已经开始的写入完成后再关闭数据库，重启时统一重置在线状态。
                 withContext(NonCancellable) { background.launch { rooms.disconnect(client) }.join() }
