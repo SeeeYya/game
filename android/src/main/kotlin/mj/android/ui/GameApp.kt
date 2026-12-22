@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -104,6 +105,7 @@ private fun Home(
     var vote by remember(state.roomId, awaiting, room?.dissolve == null, room?.extend == null) { mutableStateOf(awaiting) }
     val finished = room?.status == RoomStatus.FINISHED
     val settling = room?.status == RoomStatus.BETWEEN_ROUNDS || finished
+    if (room != null && !finished) KeepScreenOn(room.version)
     BackHandler(roundHistory) { roundHistory = false }
     BackHandler(archive != null, onBack = backFromHistory)
     val table = room?.round?.takeIf { archive == null && !roundHistory && !settling }
@@ -181,6 +183,21 @@ private fun Home(
             setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
     }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
+}
+
+/** 牌桌多久没有变化就不再保持亮屏，以免牌局中途搁置后一直亮着。 */
+internal const val SCREEN_ON_MILLIS = 5 * 60_000L
+
+/** 等别人出牌时不会触摸屏幕，锁屏后既听不到提示，也可能断线，因此保持亮屏。 */
+@Composable
+private fun KeepScreenOn(version: Long) {
+    val view = LocalView.current
+    LaunchedEffect(version) {
+        view.keepScreenOn = true
+        delay(SCREEN_ON_MILLIS)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
 }
 
 @Composable
