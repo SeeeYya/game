@@ -64,6 +64,11 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private var session: Job? = null
     private var historyRequest: Job? = null
     private var outgoing: Channel<ClientMsg>? = null
+    /** 最近一次收到消息的时刻，包含设备休眠的时间。 */
+    private var heardAt = 0L
+    /** 已得到回应的最近一个 Ping 的发出时刻。 */
+    private var answeredPing = 0L
+    /** 每次变化都会放弃当前连接并立即重连。 */
     private val networkChanges = MutableStateFlow(0L)
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -249,8 +254,9 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private suspend fun reconnect(server: String, token: String) {
         val url = socketAddress(server, token)
         var failures = 0
+        var drops = 0
         while (currentCoroutineContext().isActive) {
-            var welcomed = false
+            var welcomedAt: Long? = null
             try {
                 val socket = http.webSocketSession(url)
                 try {
@@ -259,7 +265,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                         if (first is ServerMsg.Error) receive(first)
                         error("Expected Welcome")
                     }
-                    welcomed = true
+                    welcomedAt = SystemClock.elapsedRealtime()
                     exchange(socket, first)
                 } finally {
                     socket.cancel()
@@ -272,10 +278,14 @@ class GameClient(app: Application) : AndroidViewModel(app) {
                     mutable.update { it.reconnecting(SystemClock.elapsedRealtime()) }
                 }
             }
-            failures = if (welcomed) 0 else failures + 1
+            if (welcomedAt == null) failures++ else {
+                failures = 0
+                drops = if (SystemClock.elapsedRealtime() - welcomedAt < STABLE_MILLIS) drops + 1 else 0
+            }
             // 凭据失效时旧服务端直接断开而不发 Error，连续握手失败后核实一次，避免无限重连。
             if (failures == SESSION_CHECK_FAILURES && sessionRevoked(server, token)) return expire()
-            delay(backoffMillis(failures))
+            // 断线后先立即重连一次。若每次刚连上就断开（例如解析不了新版服务端的消息），同样逐次退避。
+            delay(backoffMillis(maxOf(failures, drops - 1)))
         }
     }
 
@@ -297,6 +307,7 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     }
 
     private fun receive(message: ServerMsg) {
+        if (message is ServerMsg.Pong) answeredPing = message.clientTime
         if (message is ServerMsg.Error && message.error.code == ErrorCode.INVALID_TOKEN) expire()
         else mutable.update { it.reduce(message, SystemClock.elapsedRealtime()) }
     }
@@ -312,7 +323,8 @@ class GameClient(app: Application) : AndroidViewModel(app) {
     private suspend fun exchange(socket: WebSocketSession, first: ServerMsg.Welcome) = coroutineScope {
         val queue = Channel<ClientMsg>(Channel.BUFFERED)
         outgoing = queue
-        mutable.update { it.reduce(first, SystemClock.elapsedRealtime()) }
+        heardAt = SystemClock.elapsedRealtime()
+        mutable.update { it.reduce(first, heardAt) }
         state.value.pending?.let { queue.send(it.message) }
         launch {
             for (message in queue) {
@@ -327,8 +339,28 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             }
         }
         while (isActive) {
-            val message = withTimeout(45_000) { socket.receiveMessage() }
+            val message = withTimeout(IDLE_TIMEOUT_MILLIS) { socket.receiveMessage() }
+            heardAt = SystemClock.elapsedRealtime()
             receive(message)
+        }
+    }
+
+    /**
+     * 回到前台时确认连接。在后台期间连接可能早已断开而本机不知情，只靠空闲超时的话，
+     * 牌桌会一直停在离开时的画面。
+     */
+    fun checkConnection() {
+        val queue = outgoing
+        val idle = SystemClock.elapsedRealtime() - heardAt
+        if (queue != null && idle < IDLE_TIMEOUT_MILLIS) probe(queue) else networkChanges.update { it + 1 }
+    }
+
+    private fun probe(queue: Channel<ClientMsg>) {
+        val sentAt = SystemClock.elapsedRealtime()
+        queue.trySend(ClientMsg.Ping(sentAt))
+        viewModelScope.launch {
+            delay(PROBE_TIMEOUT_MILLIS)
+            if (outgoing === queue && answeredPing < sentAt) networkChanges.update { it + 1 }
         }
     }
 
@@ -339,10 +371,13 @@ class GameClient(app: Application) : AndroidViewModel(app) {
             mutable.update { it.copy(room = null, roomId = null, pending = null) }
             return
         }
-        if (outgoing?.trySend(message)?.isSuccess != true) {
+        val queue = outgoing
+        if (queue?.trySend(message)?.isSuccess != true) {
             mutable.update { it.copy(notice = "连接暂不可用，请稍后重试") }
         } else if (message is ClientMsg.Play) {
             mutable.update { it.copy(pending = PendingPlay(message)) }
+            // 连接若已失效，重连后会自动重发这次操作。
+            probe(queue)
             // 服务端异常时可能永远收不到 ActionResult，超时后放开操作。
             viewModelScope.launch {
                 delay(PENDING_TIMEOUT_MILLIS)
