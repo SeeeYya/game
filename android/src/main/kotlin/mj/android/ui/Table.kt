@@ -236,13 +236,13 @@ private fun WonMark(view: SeatView) {
     }
 }
 
-/** 行动中玩家头像外的呼吸光环。 */
+/** 行动中玩家头像外的呼吸光环。循环动画独占图层，每帧只重录自身，否则会带着整张桌面一起重录。 */
 @Composable
 private fun Halo() {
     val pulse by rememberInfiniteTransition().animateFloat(
         0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     )
-    Canvas(Modifier.size(40.dp)) {
+    Canvas(Modifier.size(40.dp).graphicsLayer()) {
         val r = size.minDimension / 2
         drawCircle(Brush.radialGradient(listOf(Gold, Color(0x00ffb020)), radius = r * (1.15f + .25f * pulse)), r * (1.15f + .25f * pulse))
         drawCircle(Color(0xffffc24d), r * .94f, style = Stroke(2.dp.toPx()), alpha = .6f + .4f * pulse)
@@ -504,12 +504,13 @@ private fun RoundButton(
     }
 }
 
+/** 与 [Halo] 同样独占图层。 */
 @Composable
 private fun Glow(tint: Color, size: Dp) {
     val pulse by rememberInfiniteTransition().animateFloat(
         0f, 1f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     )
-    Canvas(Modifier.size(size)) {
+    Canvas(Modifier.size(size).graphicsLayer()) {
         val r = this.size.minDimension / 2 * (1.28f + .22f * pulse)
         val glow = lerp(tint, Color(0xffffe27a), .6f)
         drawCircle(Brush.radialGradient(listOf(glow, glow.copy(.55f), Color.Transparent), radius = r), r, alpha = .6f + .4f * pulse)

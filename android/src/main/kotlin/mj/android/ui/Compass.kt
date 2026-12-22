@@ -25,7 +25,7 @@ private val sides = listOf(
     Position.TOP to Alignment.TopCenter, Position.LEFT to Alignment.CenterStart,
 )
 
-/** 牌桌中央的方位盘：亮起的一侧是当前行动人，庄家为东，中间是余牌数。 */
+/** 牌桌中央的方位盘：亮起的一侧是当前行动人，庄家为东，中间是余牌数。盘面与 [Halo] 同样独占图层。 */
 @Composable
 internal fun Compass(round: RoundView, modifier: Modifier = Modifier) {
     val active = position(round.mySeat, round.currentSeat).takeIf { round.phase == Phase.PLAYING }
@@ -33,7 +33,7 @@ internal fun Compass(round: RoundView, modifier: Modifier = Modifier) {
         .55f, 1f, infiniteRepeatable(tween(620, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     )
     Box(modifier.size(COMPASS_SIZE), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
             val w = size.width
             val corner = CornerRadius(w * .2f)
             drawRoundRect(Color(0x66000000), Offset(0f, w * .04f), size, corner)

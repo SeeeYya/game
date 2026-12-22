@@ -26,6 +26,9 @@ import mj.rules.api.Action
 import mj.rules.api.Tile
 import mj.shared.*
 
+/** 只创建一次。Compose 按引用比较配色，若每次更新都新建，整个界面都会跟着重新执行。 */
+private val Scheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)
+
 @Composable
 fun GameApp(
     state: ClientState,
@@ -43,7 +46,7 @@ fun GameApp(
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
 ) {
-    MaterialTheme(colorScheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)) {
+    MaterialTheme(colorScheme = Scheme) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
             // 给小屏手机留足十四张手牌的宽度，平板按同一桌面比例放大。
             val scale = minOf(maxWidth.value / 820, maxHeight.value / 390)
