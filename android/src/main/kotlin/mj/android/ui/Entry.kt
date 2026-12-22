@@ -11,13 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -25,16 +23,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import mj.android.R
 import mj.android.net.ClientState
 import mj.android.net.Connection
-import mj.android.ui.tiles.TileFace
-import mj.rules.api.Tile
 import mj.shared.*
 
 @Composable
@@ -47,19 +41,19 @@ fun Field(
     placeholder: String = "",
 ) {
     Column(modifier) {
-        Label(label, 13, Ink, true)
+        Label(label, 13, Paper, true)
         Spacer(Modifier.height(5.dp))
         BasicTextField(
             value, update,
             Modifier.fillMaxWidth().semantics { contentDescription = label }.height(38.dp)
-                .background(Color.White.copy(.7f), RoundedCornerShape(8.dp))
-                .border(1.dp, Ink.copy(alpha = .2f), RoundedCornerShape(8.dp)).padding(horizontal = 11.dp),
-            textStyle = TextStyle(color = Ink, fontSize = 15.sp),
+                .background(Color(0x59000000), RoundedCornerShape(8.dp))
+                .border(1.dp, Gold.copy(alpha = .4f), RoundedCornerShape(8.dp)).padding(horizontal = 11.dp),
+            textStyle = TextStyle(color = Paper, fontSize = 15.sp),
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            cursorBrush = SolidColor(Jade),
+            cursorBrush = SolidColor(Gold),
         ) { input ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Label(placeholder, 14, Ink.copy(alpha = .5f))
+                if (value.isEmpty()) Label(placeholder, 14, Paper.copy(alpha = .5f))
                 input()
             }
         }
@@ -76,32 +70,25 @@ fun Login(state: ClientState, login: (String, RedeemRequest) -> Unit, restore: (
     Box(Modifier.fillMaxSize().padding(horizontal = 28.dp)) {
         Box(Modifier.align(Alignment.TopStart).padding(top = 16.dp)) { ConnectionLabel(state) }
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.app_name), color = Paper, fontSize = 48.sp, letterSpacing = 5.sp,
-                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black)
-                Spacer(Modifier.height(52.dp))
-                Box(Modifier.size(200.dp, 110.dp), contentAlignment = Alignment.Center) {
-                    TileFace(Tile.FA, 59.dp, Modifier.offset(x = (-56).dp, y = 9.dp).rotate(-18f))
-                    TileFace(Tile.BAI, 59.dp, Modifier.offset(x = 56.dp, y = 9.dp).rotate(18f))
-                    TileFace(Tile.ZHONG, 65.dp)
-                }
+            Column(Modifier.weight(1f).align(Alignment.Top).padding(top = 62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                BrushText(stringResource(R.string.app_name), 66, Color(0xffffe27a), Color(0xffa3261a))
             }
             Column(Modifier.width(396.dp).imePadding().padding(vertical = 12.dp)
-                .background(Paper, Corners).verticalScroll(rememberScrollState()).padding(22.dp, 17.dp),
+                .panel().verticalScroll(rememberScrollState()).padding(22.dp, 17.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Label("玩家登录", 22, Ink, true)
+                Label("玩家登录", 22, Gold, true)
                 Field("服务器地址", address, { address = it }, keyboard = KeyboardType.Uri)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Field("邀请码", code, { code = it.trim() }, Modifier.weight(1f), placeholder = "8 位邀请码")
                     Field("昵称", name, { name = it.take(12) }, Modifier.weight(1f), placeholder = "输入昵称")
                 }
                 Column {
-                    Label("选择头像", 13, Ink, true)
+                    Label("选择头像", 13, Paper, true)
                     Spacer(Modifier.height(5.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         repeat(8) { i ->
                             Box(Modifier.size(40.dp).clip(CircleShape)
-                                .border(2.dp, if (avatar == i) Jade else Color.Transparent, CircleShape)
+                                .border(2.dp, if (avatar == i) Gold else Color.Transparent, CircleShape)
                                 .clickable { avatar = i }, Alignment.Center) { Avatar(i, 32.dp) }
                         }
                     }
@@ -110,7 +97,7 @@ fun Login(state: ClientState, login: (String, RedeemRequest) -> Unit, restore: (
                     enabled = !busy && address.isNotBlank() && code.isNotBlank() && name.isNotBlank()) {
                     login(address, RedeemRequest(code, name.trim(), avatar))
                 }
-                if (state.canRestore && state.server == address) Link("重试上次登录", Jade, restore)
+                if (state.canRestore && state.server == address) Link("重试上次登录", Mint, restore)
             }
         }
     }
@@ -177,22 +164,22 @@ fun Lobby(lobby: LobbyView, send: (ClientMsg) -> Unit) {
                 }
             }
         }
-        Column(Modifier.width(245.dp).imePadding().fillMaxHeight().background(Paper, Corners)
+        Column(Modifier.width(245.dp).imePadding().fillMaxHeight().panel()
             .verticalScroll(rememberScrollState()).padding(17.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Label("开桌局数", 16, Ink, true)
+            Label("开桌局数", 16, Paper, true)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(4, 8, 16).forEach { count ->
                     val selected = count == rounds
-                    Pill("$count 局", Modifier.weight(1f), if (selected) Jade else Ink.copy(.08f),
-                        if (selected) Paper else Ink) { rounds = count }
+                    Pill("$count 局", Modifier.weight(1f), if (selected) Jade else Paper.copy(.08f),
+                        if (selected) Paper else Paper) { rounds = count }
                 }
             }
             Pill("创建房间", Modifier.fillMaxWidth(), Jade, Paper) { send(ClientMsg.CreateRoom(rounds)) }
-            Spacer(Modifier.padding(vertical = 3.dp).fillMaxWidth().height(1.dp).background(Ink.copy(.16f)))
+            Spacer(Modifier.padding(vertical = 3.dp).fillMaxWidth().height(1.dp).background(Paper.copy(.16f)))
             Field("房间号", roomId, { roomId = it.filter { c -> c in '0'..'9' }.take(6) },
                 keyboard = KeyboardType.Number, placeholder = "输入 6 位房间号")
-            Pill("加入房间", Modifier.fillMaxWidth(), Gold, Ink, roomId.length == 6) { send(ClientMsg.JoinRoom(roomId)) }
+            Pill("加入房间", Modifier.fillMaxWidth(), Gold, Dark, roomId.length == 6) { send(ClientMsg.JoinRoom(roomId)) }
         }
     }
 }

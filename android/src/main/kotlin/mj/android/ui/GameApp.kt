@@ -43,14 +43,14 @@ fun GameApp(
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
 ) {
-    MaterialTheme(colorScheme = lightColorScheme(primary = Jade, surface = Paper, onSurface = Ink)) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Mint, surface = Dark, onSurface = Paper)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
             // 给小屏手机留足十四张手牌的宽度，平板按同一桌面比例放大。
             val scale = minOf(maxWidth.value / 820, maxHeight.value / 390)
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density * scale, density.fontScale.coerceAtMost(1.12f))) {
                 Box(Modifier.fillMaxSize()) {
-                    if (state.room?.status != RoomStatus.PLAYING) Landscape()
+                    if (state.room?.status != RoomStatus.PLAYING) Landscape(dimmed = state.player != null)
                     if (state.player == null) Login(state, login, restore)
                     else Home(state, send, play, logout, showHistory, backFromHistory,
                         setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
@@ -109,11 +109,11 @@ private fun Home(
             Table(room, table, finale == null && state.pending == null && state.connection == Connection.ONLINE, play)
         }
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(if (table == null) Dark else Color.Transparent).padding(horizontal = 16.dp).height(44.dp),
+            Row(Modifier.fillMaxWidth().background(if (table == null) Color(0xb3041512) else Color.Transparent).padding(horizontal = 16.dp).height(44.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 TileFace(Tile.ZHONG, 19.dp)
                 Spacer(Modifier.width(9.dp))
-                Label(when {
+                if (table == null) Label(when {
                     archive?.roomId != null -> "战绩详情"
                     archive != null -> "我的战绩"
                     roundHistory -> "本场战绩"
@@ -122,7 +122,7 @@ private fun Home(
                     state.roomId != null -> "房间"
                     else -> stringResource(R.string.app_name)
                 }, 18, Gold, true)
-                Spacer(Modifier.width(12.dp))
+                if (table == null) Spacer(Modifier.width(12.dp))
                 when {
                     state.roomId != null -> {
                         RoomNumber(state.roomId)
@@ -204,7 +204,7 @@ private fun Vote(room: RoomView, send: (ClientMsg) -> Unit, close: () -> Unit) {
     val dissolve = room.dissolve
     val extend = room.extend
     Dialog(close) {
-        Column(Modifier.background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.background(Dark, Corners).panel().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when {
                 dissolve != null -> Ballot(room, "${room.name(dissolve.requestedBy)} 申请解散", dissolve.votes, close) {
@@ -214,15 +214,15 @@ private fun Vote(room: RoomView, send: (ClientMsg) -> Unit, close: () -> Unit) {
                     cast(ClientMsg.VoteExtend(extend.rounds, it))
                 }
                 else -> {
-                    Label("发起投票", 19, Ink, true)
-                    Label("共 ${room.totalRounds} 局，在线玩家全部同意后生效", 13, Ink)
+                    Label("发起投票", 19, Gold, true)
+                    Label("共 ${room.totalRounds} 局，在线玩家全部同意后生效", 13, Paper)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         EXTEND_OPTIONS.forEach { rounds ->
                             Pill("延长 $rounds 局", fill = Jade, ink = Paper) { cast(ClientMsg.VoteExtend(rounds, true)) }
                         }
                         Pill("解散房间", fill = Red, ink = Paper) { cast(ClientMsg.VoteDissolve(true)) }
                     }
-                    Link("关闭", Ink, close)
+                    Link("关闭", Paper, close)
                 }
             }
         }
@@ -231,7 +231,7 @@ private fun Vote(room: RoomView, send: (ClientMsg) -> Unit, close: () -> Unit) {
 
 @Composable
 private fun Ballot(room: RoomView, title: String, votes: List<Boolean?>, close: () -> Unit, answer: (Boolean) -> Unit) {
-    Label(title, 19, Ink, true)
+    Label(title, 19, Gold, true)
     votes.forEachIndexed { seat, vote ->
         val status = when {
             vote == true -> "同意"
@@ -240,10 +240,10 @@ private fun Ballot(room: RoomView, title: String, votes: List<Boolean?>, close: 
             room.seats[seat]?.online == true -> "待表态"
             else -> "离线"
         }
-        Label("${room.name(seat)}   $status", color = Ink)
+        Label("${room.name(seat)}   $status", color = Paper)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Link("关闭", Ink, close)
+        Link("关闭", Paper, close)
         val voted = room.mySeat?.let { votes[it] } != null
         Pill(if (voted) "撤销投票" else "反对", fill = Red, ink = Paper) { answer(false) }
         if (!voted) Pill("同意", fill = Jade, ink = Paper) { answer(true) }

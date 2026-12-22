@@ -246,6 +246,12 @@ class ScreenTest {
 
     @Test fun crowded() = room("crowded", Fixtures.playing(Fixtures.crowded))
 
+    /** 超宽手机与平板的牌桌，检查底图补边和各处间距。 */
+    @Config(qualifiers = "zh-rCN-w960dp-h400dp-land-xhdpi")
+    @Test fun wide() = room("table-wide", Fixtures.playing(Fixtures.crowded))
+    @Config(qualifiers = "zh-rCN-w1024dp-h768dp-land-xhdpi")
+    @Test fun tablet() = room("table-tablet", Fixtures.playing(Fixtures.crowded))
+
     private fun room(name: String, room: RoomView) =
         capture(name, Fixtures.state.copy(roomId = room.roomId, room = room))
 

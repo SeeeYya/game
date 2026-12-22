@@ -10,24 +10,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 
-/** 各家出牌的起点（窗口像素坐标）。本人为点击或拖出的那张手牌，其余为暗牌中心。只在动画开始时读取，不触发重组。 */
-internal class Launches {
-    private val points = mutableMapOf<Position, Offset>()
-    operator fun get(side: Position) = points[side]
-    operator fun set(side: Position, point: Offset) { points[side] = point }
+/** 本家打出的牌离手的位置（牌桌内的像素坐标），牌桌据此安排飞行起点。只用一次，不触发重组。 */
+internal class Launch {
+    var origin = Offset.Zero
+    private var point: Offset? = null
+
+    fun from(root: Offset) { point = root - origin }
+
+    fun take() = point.also { point = null }
 }
 
-private fun LayoutCoordinates.middle() = positionInRoot() + size.toSize().center
-
-internal fun Modifier.launches(from: Launches, side: Position) = onGloballyPositioned { from[side] = it.middle() }
+internal fun LayoutCoordinates.middle() = positionInRoot() + size.toSize().center
 
 internal fun Modifier.launchPoint(into: Array<Offset>) = onGloballyPositioned { into[0] = it.middle() }
 
@@ -95,25 +94,6 @@ internal fun Modifier.dragOut(drag: HandDrag, index: Int, enabled: Boolean, disc
             },
             onDragCancel = { if (mine) drag.release(false) },
         ) { _, amount -> if (mine) drag.move(amount) }
-    }
-}
-
-/** 打出的牌从出牌人处飞到牌河落点，由大变小。start 为 null 时直接就位。 */
-@Composable
-internal fun Modifier.flight(start: Offset?): Modifier {
-    val from = remember { start }
-    val progress = remember { Animatable(if (from == null) 1f else 0f) }
-    val flying by remember { derivedStateOf { progress.value < 1f } }
-    var target by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(Unit) { progress.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
-    return zIndex(if (flying) 1f else 0f).onPlaced { target = it.middle() }.graphicsLayer {
-        val left = 1 - progress.value
-        if (from != null) {
-            translationX = (from.x - target.x) * left
-            translationY = (from.y - target.y) * left
-        }
-        scaleX = 1 + left * .9f
-        scaleY = scaleX
     }
 }
 

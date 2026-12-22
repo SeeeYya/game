@@ -9,19 +9,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.random.Random
 import mj.android.net.TableEvent
 import mj.rules.api.RoundEvent
 import mj.rules.api.WinEvent
@@ -30,7 +25,7 @@ import mj.rules.api.WinRecord
 /** 结算前保留最后桌面的时长，够播完胡牌和得分动画。 */
 internal const val FINALE_MILLIS = 2800L
 
-private enum class Look(val light: Color, val deep: Color, val glow: Color) {
+internal enum class Look(val light: Color, val deep: Color, val glow: Color) {
     PENG(Color(0xffd9ffe6), Color(0xff0e7a48), Color(0xff4be39a)),
     GANG(Color(0xffdcf1ff), Color(0xff1c5aa8), Color(0xff63b6ff)),
     HU(Color(0xfffff3b0), Color(0xffb3261a), Color(0xffffc23d)),
@@ -49,17 +44,17 @@ private class Cue(
 
 private fun place(side: Position) = when (side) {
     Position.BOTTOM -> BiasAlignment(0f, .34f)
-    Position.RIGHT -> BiasAlignment(.74f, -.16f)
+    Position.RIGHT -> BiasAlignment(.56f, -.16f)
     Position.TOP -> BiasAlignment(0f, -.62f)
-    Position.LEFT -> BiasAlignment(-.74f, -.16f)
+    Position.LEFT -> BiasAlignment(-.56f, -.16f)
 }
 
 /** 得分数字靠近各家头像，避开同侧的大字。 */
 private fun scorePlace(side: Position) = when (side) {
-    Position.BOTTOM -> BiasAlignment(-.78f, .24f)
-    Position.RIGHT -> BiasAlignment(.9f, -.62f)
-    Position.TOP -> BiasAlignment(-.5f, -.74f)
-    Position.LEFT -> BiasAlignment(-.9f, -.62f)
+    Position.BOTTOM -> BiasAlignment(-.76f, .3f)
+    Position.RIGHT -> BiasAlignment(.93f, -.7f)
+    Position.TOP -> BiasAlignment(-.42f, -.72f)
+    Position.LEFT -> BiasAlignment(-.93f, -.7f)
 }
 
 internal fun WinRecord.shout(): String {
@@ -76,6 +71,8 @@ internal fun WinRecord.shout(): String {
 private fun TableEvent.cues(name: (Int) -> String): List<Cue> {
     val event = event
     val middle = BiasAlignment(0f, -.14f)
+    // 两侧同时有胡字时放到上方，互不遮挡。
+    val high = BiasAlignment(0f, -1f)
     return when (event) {
         is RoundEvent.Dealt -> listOf(Cue("开局", middle, Look.PLAIN, 1300, 50, "${name(event.dealer)} 坐庄"))
         is RoundEvent.Melded -> {
@@ -86,9 +83,9 @@ private fun TableEvent.cues(name: (Int) -> String): List<Cue> {
             val text = it.shout()
             Cue(text, place(position(mySeat, it.seat)), Look.HU, 2300, if (text.length > 2) 48 else 72,
                 "${name(it.seat)}  ${it.score.pattern}  ${it.score.total} 番")
-        } + listOfNotNull(Cue("一炮多响", middle, Look.HU, 2000, 46, wait = 250).takeIf { event.wins.size > 1 })
+        } + listOfNotNull(Cue("一炮多响", high, Look.HU, 2000, 46, wait = 250).takeIf { event.wins.size > 1 })
         is RoundEvent.Ended -> listOfNotNull(
-            Cue("流局", middle, Look.PLAIN, 1900, 56, "牌已摸完，查叫结算").takeIf { event.result.chaJiao.isNotEmpty() },
+            Cue("流局", if (event.result.wins.isEmpty()) middle else high, Look.PLAIN, 1900, 56, "牌已摸完，查叫结算").takeIf { event.result.chaJiao.isNotEmpty() },
         )
         else -> emptyList()
     }
@@ -106,10 +103,12 @@ internal fun TableEffects(events: List<TableEvent>, name: (Int) -> String) {
     Box(Modifier.fillMaxSize()) {
         playing.forEach { event ->
             key(event.id) {
+                if (event.event is RoundEvent.Won) Celebration()
                 val cues = remember { event.cues(name) }
                 var left by remember { mutableIntStateOf(cues.size + if (event.net == null) 0 else 1) }
                 cues.forEach { cue -> Shout(cue, Modifier.align(cue.place)) { left-- } }
                 event.net?.let { net ->
+                    CoinFlight(net, event.mySeat)
                     FloatingScores(net, event.mySeat) { left-- }
                 }
                 LaunchedEffect(left) { if (left <= 0) playing -= event }
@@ -130,7 +129,7 @@ private fun Shout(cue: Cue, modifier: Modifier, done: () -> Unit) {
     fun leave() = ((1 - time.value) * cue.millis / 260f).coerceIn(0f, 1f)
     val big = cue.look == Look.HU
     Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(if (big) 210.dp else 130.dp).graphicsLayer { alpha = enter() * leave() }) {
+        Canvas(Modifier.size(if (big) 270.dp else 170.dp).graphicsLayer { alpha = enter() * leave() }) {
             burst(cue.look, time.value, cue.millis, big)
         }
         Column(Modifier.graphicsLayer {
@@ -146,15 +145,20 @@ private fun Shout(cue: Cue, modifier: Modifier, done: () -> Unit) {
     }
 }
 
-/** 描边毛笔字。 */
+/** 立体毛笔字：投影、深色外描边、亮色内描边，字面自上而下渐变。 */
 @Composable
 internal fun BrushText(text: String, size: Int, light: Color, deep: Color, modifier: Modifier = Modifier) {
     val style = TextStyle(fontFamily = BrushFont, fontSize = size.sp, lineHeight = (size * 1.1f).sp)
-    Box(modifier) {
-        Text(text, maxLines = 1, softWrap = false, style = style.copy(color = deep,
-            drawStyle = Stroke(size * .42f, join = StrokeJoin.Round, cap = StrokeCap.Round)))
+    val line = with(LocalDensity.current) { size.sp.toPx() }
+    fun outline(width: Float) = Stroke(line * width, join = StrokeJoin.Round, cap = StrokeCap.Round)
+    // 四层文字叠成一个字，读屏只念一次。
+    Box(modifier.clearAndSetSemantics { contentDescription = text }) {
+        Text(text, Modifier.offset(y = (size * .06f).dp), maxLines = 1, softWrap = false,
+            style = style.copy(color = Color(0x80000000), drawStyle = outline(.2f)))
+        Text(text, maxLines = 1, softWrap = false, style = style.copy(color = lerp(deep, Color.Black, .3f), drawStyle = outline(.19f)))
+        Text(text, maxLines = 1, softWrap = false, style = style.copy(color = deep, drawStyle = outline(.12f)))
         Text(text, maxLines = 1, softWrap = false, style = style.copy(
-            brush = Brush.verticalGradient(listOf(Color.White, light, light))))
+            brush = Brush.verticalGradient(0f to Color.White, .42f to light, .7f to lerp(light, deep, .18f), 1f to light)))
     }
 }
 
@@ -162,37 +166,6 @@ internal fun BrushText(text: String, size: Int, light: Color, deep: Color, modif
 private fun Modifier.ribbon() = background(Brush.horizontalGradient(
     listOf(Color.Transparent, Color(0xd9220f0a), Color(0xd9220f0a), Color.Transparent),
 ))
-
-private fun DrawScope.burst(look: Look, time: Float, millis: Int, big: Boolean) {
-    val c = size.center
-    val r = size.minDimension / 2
-    drawCircle(Brush.radialGradient(listOf(look.glow.copy(.6f), look.glow.copy(.18f), Color.Transparent), c, r), r, c)
-    // 落字瞬间扩散的圆环
-    val ring = (time * millis / 520f).coerceIn(0f, 1f)
-    if (ring < 1) drawCircle(look.glow.copy(1 - ring), r * (.3f + .7f * ring), c, style = Stroke(r * .09f * (1 - ring) + 1f))
-    if (big) rotate(time * 70f, c) {
-        repeat(14) {
-            rotate(it * 360f / 14, c) {
-                val ray = Path().apply {
-                    moveTo(c.x, c.y)
-                    lineTo(c.x - r * .07f, c.y - r)
-                    lineTo(c.x + r * .07f, c.y - r)
-                    close()
-                }
-                drawPath(ray, Brush.radialGradient(listOf(look.glow.copy(.6f), Color.Transparent), c, r))
-            }
-        }
-    }
-    val random = Random(7)
-    repeat(if (big) 34 else 14) {
-        val angle = random.nextFloat() * 2 * PI.toFloat()
-        val speed = .55f + random.nextFloat() * .75f
-        val life = (time * millis / (700f + random.nextFloat() * 700f)).coerceIn(0f, 1f)
-        val far = r * speed * (1 - (1 - life) * (1 - life))
-        val at = c + Offset(cos(angle) * far, sin(angle) * far + r * .3f * life * life)
-        drawCircle(if (it % 3 == 0) Color.White else look.glow, r * .022f * (1.6f - life), at, alpha = 1 - life)
-    }
-}
 
 @Composable
 private fun BoxScope.FloatingScores(net: List<Int>, mySeat: Int, done: () -> Unit) {

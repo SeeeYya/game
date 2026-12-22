@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,15 +53,15 @@ internal fun Settings(
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.padding(12.dp).width(if (diagnostics) 540.dp else 420.dp)
-                .background(Paper, Corners).verticalScroll(rememberScrollState()).padding(20.dp, 14.dp),
+                .background(Dark, Corners).panel().verticalScroll(rememberScrollState()).padding(20.dp, 14.dp),
             verticalArrangement = Arrangement.spacedBy(if (diagnostics) 12.dp else 5.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(if (diagnostics) "网络诊断" else "设置", 21, Ink, true)
+                Label(if (diagnostics) "网络诊断" else "设置", 21, Gold, true)
                 Spacer(Modifier.width(12.dp))
-                Label("v$version", 13, Jade)
+                Label("v$version", 13, Mint)
                 Spacer(Modifier.weight(1f))
-                Link(if (diagnostics) "返回设置" else "关闭", Ink, back)
+                Link(if (diagnostics) "返回设置" else "关闭", Paper, back)
             }
             if (diagnostics) {
                 NetworkPanel(state, version)
@@ -79,7 +80,7 @@ internal fun Settings(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Pill("网络诊断", fill = Jade, ink = Paper) { onPage(SettingsPage.DIAGNOSTICS) }
                     Spacer(Modifier.weight(1f))
-                    Link(if (state.server == address) "退出登录" else "保存地址并退出", Red) {
+                    Link(if (state.server == address) "退出登录" else "保存地址并退出", Coral) {
                         onPage(null)
                         logout(address)
                     }
@@ -96,10 +97,10 @@ private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> 
             .toggleable(checked, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label(title, 15, Ink, true, Modifier.weight(1f))
+        Label(title, 15, Paper, true, Modifier.weight(1f))
         Switch(checked, onCheckedChange = null, colors = SwitchDefaults.colors(
             checkedThumbColor = Paper, checkedTrackColor = Jade,
-            uncheckedThumbColor = Ink, uncheckedTrackColor = Mist, uncheckedBorderColor = Jade,
+            uncheckedThumbColor = Mist, uncheckedTrackColor = Color(0x4d000000), uncheckedBorderColor = Mist,
         ))
     }
 }
@@ -110,14 +111,14 @@ private fun VoiceChoice(voice: Voice, enabled: Boolean, choose: (Voice) -> Unit)
         Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else .4f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Label("语音声音", 15, Ink, true, Modifier.weight(1f))
-        Row(Modifier.selectableGroup().clip(Corners).background(Mist)) {
+        Label("语音声音", 15, Paper, true, Modifier.weight(1f))
+        Row(Modifier.selectableGroup().clip(Corners).background(Color(0x4d000000))) {
             for (option in Voice.entries) {
                 val selected = voice == option
-                Box(Modifier.background(if (selected) Jade else Mist)
+                Box(Modifier.background(if (selected) Jade else Color.Transparent)
                     .selectable(selected, enabled, Role.RadioButton) { choose(option) }
                     .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Label(option.label, 15, if (selected) Paper else Ink, true)
+                    Label(option.label, 15, if (selected) Paper else Paper, true)
                 }
             }
         }
@@ -130,8 +131,8 @@ private fun NetworkPanel(state: ClientState, version: String) {
     val pings = remember(data.samples) { summarizePings(data.samples) }
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label(data.network, 15, Jade, true)
-        Label(state.server, 14, Ink, lines = 2)
+        Label(data.network, 15, Mint, true)
+        Label(state.server, 14, Paper, lines = 2)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Metric("Ping 中位数", pings.medianLabel)
@@ -140,7 +141,7 @@ private fun NetworkPanel(state: ClientState, version: String) {
         Metric("断线次数", data.reconnects.size.toString())
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Label("本次启动以来的重连耗时", 14, Ink, true)
+        Label("本次启动以来的重连耗时", 14, Paper, true)
         Spacer(Modifier.weight(1f))
         Pill("复制报告", fill = Jade, ink = Paper) {
             val time = OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss XXX"))
@@ -152,13 +153,13 @@ private fun NetworkPanel(state: ClientState, version: String) {
         }
     }
     if (data.reconnects.isEmpty()) {
-        Label("暂无断线记录", 14, Jade)
+        Label("暂无断线记录", 14, Mint)
     } else {
         Column(Modifier.heightIn(max = 90.dp).verticalScroll(rememberScrollState())) {
             for (i in data.reconnects.indices.reversed()) {
                 Row(Modifier.fillMaxWidth().height(29.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label("第 ${i + 1} 次", 14, Ink, modifier = Modifier.weight(1f))
-                    Label(data.reconnectLabel(i), 15, Jade, true)
+                    Label("第 ${i + 1} 次", 14, Paper, modifier = Modifier.weight(1f))
+                    Label(data.reconnectLabel(i), 15, Mint, true)
                 }
             }
         }

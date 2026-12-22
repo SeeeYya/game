@@ -62,7 +62,7 @@ internal fun Scoreboard(
         total - history.filter { it.roundNo > selected }.sumOf { it.net[seat] }
     }
     Row(Modifier.fillMaxSize().padding(21.dp, 15.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.width(236.dp).fillMaxHeight().background(Paper, Corners).padding(16.dp),
+        Column(Modifier.width(236.dp).fillMaxHeight().panel().padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val title = when {
@@ -70,20 +70,20 @@ internal fun Scoreboard(
                     rounds.isEmpty() -> "本场积分"
                     else -> "第 $selected 局"
                 }
-                Label(title, 19, Ink, true, Modifier.weight(1f))
-                Label("累计", 13, Ink, modifier = Modifier.width(44.dp))
+                Label(title, 19, Gold, true, Modifier.weight(1f))
+                Label("累计", 13, Paper, modifier = Modifier.width(44.dp))
             }
             val order = if (finished) totals.indices.sortedByDescending { totals[it] } else totals.indices.toList()
             order.forEach { seat ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (finished) Label("${1 + totals.count { it > totals[seat] }}", 14, Red, true, Modifier.width(18.dp))
+                    if (finished) Label("${1 + totals.count { it > totals[seat] }}", 14, Gold, true, Modifier.width(18.dp))
                     Avatar(players[seat]?.avatar ?: seat, 30.dp)
                     Spacer(Modifier.width(7.dp))
-                    Label(name(seat), 14, Ink, true, Modifier.weight(1f))
-                    Label(totals[seat].signed(), 16, Ink, true, Modifier.width(44.dp))
+                    Label(name(seat), 14, Paper, true, Modifier.weight(1f))
+                    Label(totals[seat].signed(), 16, Paper, true, Modifier.width(44.dp))
                 }
             }
-            if (result != null) Label("下局庄家   ${name(result.nextDealer)}", 14, Ink)
+            if (result != null) Label("下局庄家   ${name(result.nextDealer)}", 14, Paper)
             footer()
         }
         Column(Modifier.weight(1f).fillMaxHeight().panel().padding(16.dp, 12.dp)) {
