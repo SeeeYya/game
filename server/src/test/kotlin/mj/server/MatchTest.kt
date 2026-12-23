@@ -325,7 +325,7 @@ class MatchTest {
 
     @Test
     fun extendVoteNeedsEveryOnlinePlayerAndUpdatesHistory() = withDatabase { config ->
-        serve(config.copy(botDelayMs = 60_000)) {
+        serve(config.copy(botDelayMs = 60_000, voteGraceMs = 50)) {
             val host = account()
             val owner = open(host)
             val visitor = player()
@@ -365,13 +365,13 @@ class MatchTest {
             assertEquals(20, extended.totalRounds)
             assertEquals(RoomStatus.PLAYING, extended.status)
             assertEquals(20, matches(host).single().totalRounds)
-            // 未表态的人离线后，其余在线者已全部同意即通过。
+            // 未表态的人离线超过宽限期后，其余在线者已全部同意即通过。
             owner.sendMsg(ClientMsg.VoteExtend(8, true))
             visitor.room()
             visitor.close()
             var last = owner.room()
-            while (last.seats[1]!!.online) last = owner.room()
-            assertEquals(28, last.totalRounds)
+            while (last.totalRounds < 28) last = owner.room()
+            assertFalse(last.seats[1]!!.online)
             assertNull(last.extend)
         }
     }

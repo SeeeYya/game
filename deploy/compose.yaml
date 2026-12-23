@@ -30,6 +30,7 @@ services:
       MJ_ADMIN_TOKEN: ${MJ_ADMIN_TOKEN:-}
       MJ_BOTS: ${MJ_BOTS:-false}
       MJ_BOT_DELAY_MS: ${MJ_BOT_DELAY_MS:-800}
+      MJ_VOTE_GRACE_MS: ${MJ_VOTE_GRACE_MS:-60000}
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       # 目录需事先由宿主机用户创建（脚本会自动创建），否则 Docker 以 root 创建导致无法写入

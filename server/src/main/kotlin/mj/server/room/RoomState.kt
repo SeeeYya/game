@@ -59,9 +59,12 @@ internal data class RoomState(
         )
     }
 
-    fun checkVote(): RoomState {
-        val online = seats.indices.filter { seats[it]?.online == true && seats[it]?.player?.isBot == false }
-        fun passed(votes: List<Boolean?>) = online.isNotEmpty() && online.all { votes[it] == true }
+    /** [inGrace] 判断座位是否仍在掉线宽限期内，期间与在线真人一样须表态。 */
+    fun checkVote(inGrace: (Int) -> Boolean): RoomState {
+        val humans = seats.indices.filter { seats[it]?.player?.isBot == false }
+        val anyOnline = humans.any { seats[it]!!.online }
+        val awaited = humans.filter { seats[it]!!.online || inGrace(it) }
+        fun passed(votes: List<Boolean?>) = anyOnline && awaited.all { votes[it] == true }
         return when {
             dissolve != null && passed(dissolve.votes) -> finish()
             extend != null && passed(extend.votes) -> extended(extend.rounds)

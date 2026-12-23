@@ -3,6 +3,7 @@ package mj.server.room
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +40,7 @@ internal class RoomManager(
 
     init {
         for (saved in store.activeRooms()) {
-            val room = Room(saved, factory, store)
+            val room = newRoom(saved)
             // 旧版未记录开局时间，升级时仍在打的房间从首次恢复时起计时。
             val legacyMatch = saved.roundNo > 0 && saved.startedAt == null
             if (legacyMatch || saved.seats.any { it?.online == true && !it.player.isBot }) {
@@ -53,6 +54,9 @@ internal class RoomManager(
                 }
             }
             if (!room.state.finished) {
+                for ((index, seat) in room.state.seats.withIndex()) {
+                    if (seat?.player?.isBot == false) startGrace(room, index)
+                }
                 register(room)
                 scheduleBot(room)
             }
@@ -71,6 +75,8 @@ internal class RoomManager(
             }
         }
     }
+
+    private fun newRoom(state: RoomState) = Room(state, factory, store) { !scope.isActive }
 
     private fun register(room: Room) {
         rooms[room.state.id] = room
@@ -91,7 +97,10 @@ internal class RoomManager(
             room.mutex.withLock {
                 val index = room.state.seatOf(client.player)
                 if (!room.state.finished && !room.state.seats[index]!!.online) change(room) { presence(index, true) }
+                room.grace[index] = null
                 connections.attach(client, if (room.state.finished) null else room.view(index))
+                // 全员离线时宽限期结束也不会通过，等有人回来再计票。放在 attach 之后，本人才能收到结果。
+                recount(room)
             }
         }
     }
@@ -100,7 +109,11 @@ internal class RoomManager(
         if (connections.detach(client)) {
             val room = seated[client.player.id]
             room?.mutex?.withLock {
-                if (!room.state.finished) change(room) { presence(room.state.seatOf(client.player), false) }
+                if (!room.state.finished) {
+                    val index = room.state.seatOf(client.player)
+                    change(room) { presence(index, false) }
+                    startGrace(room, index)
+                }
             }
         }
     }
@@ -153,7 +166,7 @@ internal class RoomManager(
             val id = random.nextInt(100000, 1000000).toString()
             state = RoomState(id, total, version = 1).withSeat(0, first)
         } while (!store.insert(state))
-        val room = Room(state, factory, store)
+        val room = newRoom(state)
         room.mutex.withLock {
             register(room)
             client.send(room.view(0))
@@ -238,6 +251,26 @@ internal class RoomManager(
         if (next.finished) rooms.remove(next.id, room)
         connections.update(next.summary())
         scheduleBot(room)
+    }
+
+    private fun recount(room: Room) {
+        if (room.state.dissolve != null || room.state.extend != null) change(room) { recount() }
+    }
+
+    private fun startGrace(room: Room, index: Int) {
+        val mark = Any()
+        room.grace[index] = mark
+        scope.launch {
+            delay(config.voteGraceMs)
+            background("掉线宽限期后计票") {
+                room.mutex.withLock {
+                    // 期间重连过则标记已清除或换新，旧计时不能结束新的宽限期。
+                    if (room.grace[index] !== mark) return@withLock
+                    room.grace[index] = null
+                    recount(room)
+                }
+            }
+        }
     }
 
     private fun scheduleBot(room: Room, wait: Long = config.botDelayMs) {
