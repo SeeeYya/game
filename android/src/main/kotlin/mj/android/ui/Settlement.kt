@@ -45,11 +45,6 @@ internal fun Scoreboard(
     footer: @Composable () -> Unit = {},
 ) {
     fun name(seat: Int) = players[seat]?.nickname ?: "${seat + 1} 号位"
-    fun source(win: WinRecord): String {
-        val from = win.fromSeat ?: return "自摸"
-        val robbed = win.score.items.any { it.name == WinEvent.QIANG_GANG.label }
-        return "${name(from)} ${if (robbed) "被抢杠" else "放炮"}"
-    }
     val rounds = history.map { it.roundNo } + listOfNotNull(live?.roundNo)
     // 牌局进行中打开时先看上一局，方便复盘。
     var selected by remember(rounds.lastOrNull()) {
@@ -116,7 +111,7 @@ internal fun Scoreboard(
                         val win = result.wins.find { it.seat == seat }
                         val ting = result.chaJiao.find { it.seat == seat }
                         val outcome = when {
-                            win != null -> "${source(win)}   ${win.score.pattern}   ${win.score.total} 番"
+                            win != null -> "${win.source(::name)}   ${win.score.pattern}   ${win.score.total} 番"
                             ting == null -> "未胡"
                             else -> ting.tile?.let { "下叫   ${it.label}最高 ${ting.fan} 番" } ?: "未下叫"
                         }
@@ -126,7 +121,7 @@ internal fun Scoreboard(
                         Column(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (wins.isEmpty()) Label(if (live != null && result == null) "暂无胡牌" else "本局无人胡牌", color = Mist)
                             wins.forEach { win ->
-                                Label("${name(win.seat)}   ${win.tile.label} · ${source(win)}   ${win.score.pattern}   ${win.score.total} 番",
+                                Label("${name(win.seat)}   ${win.tile.label} · ${win.source(::name)}   ${win.score.pattern}   ${win.score.total} 番",
                                     16, Gold, true, lines = 4)
                                 ScoreDetails(win.score)
                             }
@@ -158,6 +153,12 @@ internal fun Scoreboard(
             }
         }
     }
+}
+
+internal fun WinRecord.source(name: (Int) -> String): String {
+    val from = fromSeat ?: return "自摸"
+    val robbed = score.items.any { it.name == WinEvent.QIANG_GANG.label }
+    return "${name(from)} ${if (robbed) "被抢杠" else "放炮"}"
 }
 
 @Composable

@@ -142,7 +142,8 @@ private fun Home(
                 Spacer(Modifier.weight(1f))
                 if (room != null) {
                     if (roundHistory) Link("返回", Gold) { roundHistory = false }
-                    else if (!settling && (room.history.isNotEmpty() || room.round != null)) Link("战绩") { roundHistory = true }
+                    // 本人胡牌前不能看战绩，避免得知已胡玩家的牌型。
+                    else if (!settling && room.round?.scoresHidden == false) Link("战绩") { roundHistory = true }
                     if (!finished && room.status != RoomStatus.WAITING) {
                         Link(if (room.dissolve == null && room.extend == null) "投票" else "投票中", Gold) { vote = true }
                     }

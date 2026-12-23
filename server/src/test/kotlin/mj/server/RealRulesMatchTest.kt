@@ -4,6 +4,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import mj.rules.api.Phase
+import mj.rules.api.RoundEvent
 import mj.rules.game.LinshuiRounds
 import mj.rules.scoring.LinshuiScoring
 import mj.server.room.Bot
@@ -23,7 +24,17 @@ class RealRulesMatchTest {
 
     private suspend fun Socket.playRound(): RoomView {
         sendMsg(ClientMsg.SetReady(true))
-        var previous = room()
+        // 本人胡牌或局末之前，快照和事件都不能带出计番与收付。
+        suspend fun update(): RoomView {
+            val update = expect<ServerMsg.RoomUpdate>()
+            val round = update.room.round ?: return update.room
+            val wins = round.seats.mapNotNull { it.won } + update.events.filterIsInstance<RoundEvent.Won>().flatMap { it.wins }
+            assertEquals(round.seats[0].won == null, round.scoresHidden)
+            assertTrue(wins.all { it.scoreHidden == round.scoresHidden })
+            if (round.scoresHidden) assertTrue(round.payments.isEmpty())
+            return update.room
+        }
+        var previous = update()
         while (previous.status == RoomStatus.PLAYING) {
             val round = previous.round!!
             assertEquals(0, round.mySeat)
@@ -34,7 +45,7 @@ class RealRulesMatchTest {
                 sendMsg(ClientMsg.Play(UUID.randomUUID().toString(), round.roundNo, round.decisionId, Bot.choose(round)))
                 assertTrue(expect<ServerMsg.ActionResult>().ok)
             }
-            previous = room()
+            previous = update()
         }
         return previous
     }

@@ -213,7 +213,7 @@ private fun Player(room: RoomView, round: RoundView, view: SeatView) {
             .padding(horizontal = 7.dp, vertical = 2.dp)) {
             Label(player.player.nickname, 12, if (active) Gold else Paper, true, Modifier.widthIn(max = 66.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // 本局已发生的收付即时计入，与服务端局末入账后的累计一致。
+                // 本局已公开的收付即时计入，与服务端局末入账后的累计一致。本人胡牌前收付不下发，分数不变。
                 Label((player.total + round.payments.net()[view.seat]).signed(), 13, Color(0xffffc95c), true)
                 val status = when {
                     !player.online -> "离线"

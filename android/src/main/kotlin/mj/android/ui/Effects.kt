@@ -84,8 +84,9 @@ private fun TableEvent.cues(name: (Int) -> String): List<Cue> {
         }
         is RoundEvent.Won -> event.wins.map {
             val text = it.shout()
+            val detail = if (it.scoreHidden) it.source(name) else "${it.score.pattern}  ${it.score.total} 番"
             Cue(text, place(position(mySeat, it.seat)), Look.HU, 2300, if (text.length > 2) 48 else 72,
-                "${name(it.seat)}  ${it.score.pattern}  ${it.score.total} 番")
+                "${name(it.seat)}  $detail")
         } + listOfNotNull(Cue("一炮多响", middle, Look.HU, 2000, 46, wait = 250).takeIf { event.wins.size > 1 })
         is RoundEvent.Ended -> listOfNotNull(
             Cue("流局", middle, Look.PLAIN, 1900, 56, "牌已摸完，查叫结算").takeIf { event.result.chaJiao.isNotEmpty() },
