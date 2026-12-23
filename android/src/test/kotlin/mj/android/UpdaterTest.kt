@@ -2,6 +2,8 @@ package mj.android
 
 import android.app.Application
 import android.content.Intent
+import android.provider.Settings
+import androidx.activity.ComponentActivity
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.security.MessageDigest
@@ -18,6 +20,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -59,8 +62,19 @@ class UpdaterTest {
         updater.await(UpdateStep.READY)
         assertContentEquals(apk, updater.target(release).readBytes())
         assertEquals(listOf("/app/version.json", "/app/app-60.apk"), List(2) { takeRequest().path })
-        updater.install(app)
-        val intent = shadowOf(app).nextStartedActivity
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val packages = shadowOf(app.packageManager)
+        packages.setCanRequestPackageInstalls(false)
+        updater.install(activity)
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
+        updater.resume(activity)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertNotNull(updater.state.value.error)
+        updater.install(activity)
+        shadowOf(activity).nextStartedActivity
+        packages.setCanRequestPackageInstalls(true)
+        updater.resume(activity)
+        val intent = shadowOf(activity).nextStartedActivity
         assertEquals("application/vnd.android.package-archive", intent.type)
         assertEquals("${app.packageName}.updates", intent.data!!.authority)
         assertNotEquals(0, intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)

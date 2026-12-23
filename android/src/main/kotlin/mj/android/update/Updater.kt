@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -76,6 +78,7 @@ class Updater internal constructor(
     val state = mutable.asStateFlow()
     private var job: Job? = null
     private var checkedAt: Long? = null
+    private var awaitingPermission = false
 
     /** 回到前台时调用，一小时内不重复检查。失败不提示，下次回到前台再试。 */
     fun autoCheck() {
@@ -169,7 +172,7 @@ class Updater internal constructor(
         check(part.renameTo(target))
     }
 
-    /** 打开系统安装界面。系统会核对签名，首次使用时引导用户允许本应用安装应用。 */
+    /** 打开系统安装界面，由系统核对签名。首次使用时先到系统设置允许本应用安装应用。 */
     fun install(context: Context) {
         val file = state.value.release?.let(::target) ?: return
         mutable.update { it.copy(opened = true, error = null) }
@@ -178,14 +181,32 @@ class Updater internal constructor(
             mutable.update { it.copy(step = UpdateStep.AVAILABLE, opened = false, error = "安装包已被清理，请重新下载") }
             return
         }
+        // 不交给系统安装器引导授权：横屏的 App 与竖屏的设置页来回切换时，部分系统的安装器会崩溃。
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                awaitingPermission = true
+                return
+            } catch (e: ActivityNotFoundException) {
+                // 系统没有单独的授权页，仍由安装器处理。
+            }
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         } catch (e: ActivityNotFoundException) {
             mutable.update { it.copy(error = "无法打开系统安装界面") }
         }
+    }
+
+    /** 从授权页返回后继续安装。 */
+    fun resume(context: Context) {
+        if (!awaitingPermission) return
+        awaitingPermission = false
+        if (context.packageManager.canRequestPackageInstalls()) install(context)
+        else mutable.update { it.copy(error = "需要允许本应用安装应用，才能完成更新") }
     }
 
     override fun onCleared() = http.close()

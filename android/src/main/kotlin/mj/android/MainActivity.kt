@@ -55,6 +55,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        updater.resume(this)
+    }
+
     override fun onStart() {
         super.onStart()
         client.checkConnection()
