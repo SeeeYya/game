@@ -2,11 +2,15 @@ package mj.android
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Insets
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.DisplayCutout
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.BroadcastFrameClock
@@ -36,6 +40,8 @@ import mj.shared.RoomStatus
 import mj.shared.RoomView
 import mj.shared.ServerMsg
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -235,12 +241,25 @@ class ScreenTest {
             touch(MotionEvent.ACTION_UP, 1f)
         }
 
+        /** 模拟屏幕短边正中的挖孔，size 为系统要求避让的像素数。 */
+        fun cutout(size: Int, left: Boolean) {
+            val view = activity.findViewById<View>(android.R.id.content)
+            val middle = view.height / 2
+            val hole = if (left) Rect(0, middle - size / 2, size, middle + size / 2)
+            else Rect(view.width - size, middle - size / 2, view.width, middle + size / 2)
+            val safe = if (left) Insets.of(size, 0, 0, 0) else Insets.of(0, 0, size, 0)
+            val cutout = DisplayCutout(safe, hole.takeIf { left }, null, hole.takeIf { !left }, null)
+            view.dispatchApplyWindowInsets(WindowInsets.Builder().setDisplayCutout(cutout)
+                .setInsets(WindowInsets.Type.displayCutout(), safe).build())
+        }
+
         // 对 View 截图的接口会等待界面空闲，这里直接绘制到位图。
-        fun save(path: String) {
+        fun save(path: String): Bitmap {
             val view = activity.findViewById<View>(android.R.id.content)
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
             bitmap.captureRoboImage(path)
+            return bitmap
         }
     }
 
@@ -251,6 +270,26 @@ class ScreenTest {
     @Test fun wide() = room("table-wide", Fixtures.playing(Fixtures.crowded))
     @Config(qualifiers = "zh-rCN-w1024dp-h768dp-land-xhdpi")
     @Test fun tablet() = room("table-tablet", Fixtures.playing(Fixtures.crowded))
+
+    /** 挖孔屏：内容避开挖孔，背景仍铺满整个屏幕，两侧不露底色。 */
+    @Test fun cutout() {
+        val playing = Fixtures.playing(Fixtures.crowded)
+        val table = Fixtures.state.copy(roomId = playing.roomId, room = playing)
+        for ((name, state) in listOf("lobby" to Fixtures.state, "table" to table)) for (left in listOf(true, false)) {
+            show({ state }) {
+                // 首帧之后界面才开始监听边距。
+                settle(SETTLE)
+                val plain = save("build/animations/cutout-none.png")
+                cutout(CUTOUT, left)
+                settle(SETTLE)
+                val bitmap = save("screenshots/cutout-$name-${if (left) "left" else "right"}.png")
+                assertFalse("$name 内容没有避开挖孔", bitmap.sameAs(plain))
+                val x = if (left) 2 else bitmap.width - 3
+                val strip = (0 until bitmap.height).map { bitmap.getPixel(x, it) }
+                assertTrue("$name 边缘露出底色", strip.toSet().size > 20)
+            }
+        }
+    }
 
     private fun room(name: String, room: RoomView) =
         capture(name, Fixtures.state.copy(roomId = room.roomId, room = room))
@@ -268,6 +307,7 @@ class ScreenTest {
     private companion object {
         /** 入场动画全部播完所需的毫秒数。 */
         const val SETTLE = 1600L
+        const val CUTOUT = 80
         const val FRAME = 16L
     }
 }

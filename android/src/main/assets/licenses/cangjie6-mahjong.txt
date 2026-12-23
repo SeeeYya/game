@@ -1,0 +1,18 @@
+Mahjong tiles (MJ series) by Cangjie6, Wikimedia Commons
+https://commons.wikimedia.org/wiki/File:MJw1-.svg
+
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Files used (each at https://commons.wikimedia.org/wiki/File:<name>):
+  MJw1-.svg ... MJw9-.svg -> 一万至九万
+  MJs1-.svg -> 幺鸡
+  MJd1-.svg -> 中 (file revised by Smasongarrison)
+  MJd2-.svg -> 发
+  MJd3-.svg -> 白 (file revised by Smasongarrison)
+
+Changes: the tile body was removed; the drawings were recolored, resized, slightly
+thickened, given an engraved shading and packed into res/drawable-nodpi/tile_faces.webp,
+which also appears in res/drawable-nodpi/hero.webp. The adapted drawings are available
+under the same license, CC BY-SA 4.0.
