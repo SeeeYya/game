@@ -61,6 +61,15 @@ const val PENDING_TIMEOUT_MILLIS = 10_000L
 /** 连续多少次 WebSocket 握手失败后，用 /api/session 检查一次凭据。 */
 const val SESSION_CHECK_FAILURES = 3
 
+/** 超过这个时间没有任何消息，双方都会判定连接已断开。 */
+const val IDLE_TIMEOUT_MILLIS = 45_000L
+
+/** 主动探测连接时等待 Pong 的最长时间，超时即重连。 */
+const val PROBE_TIMEOUT_MILLIS = 5_000L
+
+/** 连接维持不到这个时间就断开视为不稳定，接连发生时按退避间隔重连。 */
+const val STABLE_MILLIS = 10_000L
+
 const val PENDING_TIMEOUT_NOTICE = "操作未得到服务器确认，请重试"
 
 /** 超时仍未确认则清除待确认出牌；只认发出时的 actionId，避免误清后来的操作。 */

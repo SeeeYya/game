@@ -77,7 +77,7 @@ private fun Modifier.plate(active: Boolean) = background(
     Brush.verticalGradient(listOf(Color(0xe0172521), Color(0xe0060e0c))), CardShape,
 ).border(1.dp, if (active) Gold else Gold.copy(.28f), CardShape)
 
-/** 本局已发生的收付即时计入，与服务端局末入账后的累计一致。分数变化时跳动一下。 */
+/** 本局已公开的收付即时计入，与服务端局末入账后的累计一致。本人胡牌前收付不下发，分数不变。分数变化时跳动一下。 */
 @Composable
 private fun Score(value: Int) {
     val bump = remember { Animatable(1f) }

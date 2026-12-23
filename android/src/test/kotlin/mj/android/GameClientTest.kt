@@ -14,6 +14,7 @@ import mj.android.net.Connection
 import mj.android.net.GameClient
 import mj.android.net.PENDING_TIMEOUT_MILLIS
 import mj.android.net.PENDING_TIMEOUT_NOTICE
+import mj.android.net.PROBE_TIMEOUT_MILLIS
 import mj.rules.api.Action
 import mj.shared.*
 import okhttp3.Response
@@ -26,12 +27,14 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GameClientTest {
     private val room = Fixtures.playing(Fixtures.actions)
     private val auth = AuthResponse(Fixtures.players.first(), "test-token")
+    private val welcome = ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, room.roomId)
     private val plays = CopyOnWriteArrayList<ClientMsg.Play>()
 
     private fun connection(initialRoom: RoomView? = room) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
@@ -60,8 +63,8 @@ class GameClientTest {
         }
     })
 
-    /** 只发初始消息、不回应 Play 的连接，模拟服务端出错后不回 ActionResult。 */
-    private fun silent(vararg messages: ServerMsg) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+    /** 不回应 Play 的连接。pong 为真时模拟服务端出错后不回 ActionResult，为假时模拟已经失效的连接。 */
+    private fun silent(vararg messages: ServerMsg, pong: Boolean) = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             messages.forEach { webSocket.send(MjJson.encodeToString(ServerMsg.serializer(), it)) }
         }
@@ -69,6 +72,20 @@ class GameClientTest {
         override fun onMessage(webSocket: WebSocket, text: String) {
             val msg = MjJson.decodeFromString<ClientMsg>(text)
             if (msg is ClientMsg.Play) plays.add(msg)
+            if (msg is ClientMsg.Ping && pong) webSocket.send(MjJson.encodeToString(ServerMsg.serializer(),
+                ServerMsg.Pong(msg.clientTime, 0)))
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, "")
+        }
+    })
+
+    /** 每次 Welcome 之后都发来无法解析的消息，如旧安装包遇到新版服务端。 */
+    private fun unreadable() = MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            webSocket.send(MjJson.encodeToString(ServerMsg.serializer(), welcome))
+            webSocket.send("""{"type":"future"}""")
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -284,11 +301,11 @@ class GameClientTest {
     }
 
     @Test fun pendingPlayIsReleasedWhenNoActionResultArrives() = signIn(
-        silent(ServerMsg.Welcome(auth.player, PROTOCOL_VERSION, 0, room.roomId), ServerMsg.RoomUpdate(room)),
+        silent(welcome, ServerMsg.RoomUpdate(room), pong = true),
     ) { _, client ->
         await("room") { client.state.value.room == room }
         client.play(1, Fixtures.actions.decisionId, Action.Peng)
-        await("play delivered") { plays.size == 1 }
+        await("play delivered and probe answered") { plays.size == 1 && client.state.value.diagnostics.samples.size == 2 }
         assertNotNull(client.state.value.pending)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PENDING_TIMEOUT_MILLIS - 100))
         assertNotNull(client.state.value.pending)
@@ -296,6 +313,68 @@ class GameClientTest {
         assertNull(client.state.value.pending)
         assertEquals(PENDING_TIMEOUT_NOTICE, client.state.value.notice)
         assertEquals(Connection.ONLINE, client.state.value.connection)
+    }
+
+    /** 连接已失效时出牌：5 秒内发现并重连，用原编号重发，不需要玩家再点一次。 */
+    @Test fun playOnDeadConnectionReconnectsAndResends() = signIn(
+        silent(welcome, ServerMsg.RoomUpdate(room), pong = false), connection(),
+    ) { server, client ->
+        await("room") { client.state.value.room == room }
+        client.play(1, Fixtures.actions.decisionId, Action.Peng)
+        await("play delivered") { plays.size == 1 }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PROBE_TIMEOUT_MILLIS - 100))
+        assertEquals(Connection.ONLINE, client.state.value.connection)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        await("ActionResult after reconnect") { plays.size == 2 && client.state.value.pending == null }
+        assertEquals(plays.first(), plays.last())
+        assertNull(client.state.value.notice)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun returningToHealthyConnectionKeepsIt() = signIn(connection()) { server, client ->
+        await("room and pong") { client.state.value.room == room && client.state.value.latency != null }
+        client.checkConnection()
+        await("probe answered") { client.state.value.diagnostics.samples.size == 2 }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PROBE_TIMEOUT_MILLIS))
+        assertEquals(Connection.ONLINE, client.state.value.connection)
+        assertEquals(2, server.requestCount)
+    }
+
+    /** 锁屏几分钟后服务端必然已断开，回来时不必再等探测超时。 */
+    @Test fun returningAfterLongSleepReconnectsAtOnce() = signIn(connection(), connection()) { server, client ->
+        await("room and pong") { client.state.value.room == room && client.state.value.latency != null }
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(5))
+        client.checkConnection()
+        await("reconnect") { client.state.value.connectionId == 2L && client.state.value.connection == Connection.ONLINE }
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun returningDuringBackoffRetriesAtOnce() = signIn(
+        MockResponse().setResponseCode(503), connection(),
+    ) { _, client ->
+        await("failed handshake") { client.state.value.connection == Connection.RECONNECTING }
+        client.checkConnection()
+        await("room without waiting") { client.state.value.room == room }
+    }
+
+    @Test fun connectionsLostRightAfterWelcomeBackOff() = signIn(*Array(4) { unreadable() }) { server, client ->
+        fun assertRequests(expected: Int) {
+            await("$expected requests") { server.requestCount == expected }
+            repeat(20) {
+                Thread.sleep(10)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(expected, server.requestCount)
+        }
+        // 登录、首次连接和断开后的立即重连，之后依次等待 1 秒和 2 秒。
+        assertRequests(3)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertRequests(4)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertRequests(4)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertRequests(5)
+        assertNotNull(client.state.value.player)
     }
 
     @Test fun invalidTokenBeforeWelcomeReturnsToLogin() = signIn(rejected(afterWelcome = false)) { server, client ->

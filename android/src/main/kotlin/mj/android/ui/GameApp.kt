@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,9 @@ import mj.android.ui.tiles.TileFace
 import mj.rules.api.Action
 import mj.rules.api.Tile
 import mj.shared.*
+
+/** 只创建一次。Compose 按引用比较配色，若每次更新都新建，整个界面都会跟着重新执行。 */
+private val Scheme = darkColorScheme(primary = Mint, surface = Dark, onSurface = Paper)
 
 @Composable
 fun GameApp(
@@ -46,7 +50,7 @@ fun GameApp(
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
 ) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Mint, surface = Dark, onSurface = Paper)) {
+    MaterialTheme(colorScheme = Scheme) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
             // 给小屏手机留足十四张手牌的宽度，平板按同一桌面比例放大。
             val scale = minOf(maxWidth.value / 820, maxHeight.value / 390)
@@ -104,6 +108,7 @@ private fun Home(
     var vote by remember(state.roomId, awaiting, room?.dissolve == null, room?.extend == null) { mutableStateOf(awaiting) }
     val finished = room?.status == RoomStatus.FINISHED
     val settling = room?.status == RoomStatus.BETWEEN_ROUNDS || finished
+    if (room != null && !finished) KeepScreenOn(room.version)
     BackHandler(roundHistory) { roundHistory = false }
     BackHandler(archive != null, onBack = backFromHistory)
     val table = room?.round?.takeIf { archive == null && !roundHistory && !settling }
@@ -186,6 +191,21 @@ private fun Home(
             setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
     }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
+}
+
+/** 牌桌多久没有变化就不再保持亮屏，以免牌局中途搁置后一直亮着。 */
+internal const val SCREEN_ON_MILLIS = 5 * 60_000L
+
+/** 等别人出牌时不会触摸屏幕，锁屏后既听不到提示，也可能断线，因此保持亮屏。 */
+@Composable
+private fun KeepScreenOn(version: Long) {
+    val view = LocalView.current
+    LaunchedEffect(version) {
+        view.keepScreenOn = true
+        delay(SCREEN_ON_MILLIS)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(view) { onDispose { view.keepScreenOn = false } }
 }
 
 @Composable

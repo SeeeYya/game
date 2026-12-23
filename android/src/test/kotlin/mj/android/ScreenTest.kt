@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.core.view.allViews
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -31,6 +32,7 @@ import mj.android.net.ClientState
 import mj.android.net.MatchHistory
 import mj.android.net.NetworkDiagnostics
 import mj.android.ui.GameApp
+import mj.android.ui.SCREEN_ON_MILLIS
 import mj.android.ui.Settings
 import mj.android.ui.SettingsPage
 import mj.android.net.reduce
@@ -152,6 +154,33 @@ class ScreenTest {
         }
     }
 
+    /** 入座后保持亮屏。牌桌久无变化、整场结束或离座后交还系统设置。 */
+    @Test fun screenStaysOnWhileTableIsActive() {
+        val playing = Fixtures.playing(Fixtures.other)
+        var state by mutableStateOf(Fixtures.state)
+        show({ state }) {
+            fun litAfter(room: RoomView?): Boolean {
+                state = Fixtures.state.copy(roomId = room?.roomId, room = room)
+                settle(FRAME * 2)
+                return lit
+            }
+            settle(FRAME)
+            assertEquals(false, lit)
+            assertEquals(true, litAfter(Fixtures.waiting))
+            assertEquals(true, litAfter(playing))
+            idle(SCREEN_ON_MILLIS - 1000)
+            assertEquals(true, litAfter(playing.copy(version = playing.version + 1)))
+            idle(SCREEN_ON_MILLIS - 1000)
+            assertEquals(true, lit)
+            idle(1000)
+            assertEquals(false, lit)
+            assertEquals(true, litAfter(playing.copy(version = playing.version + 2)))
+            assertEquals(false, litAfter(Fixtures.settlement.copy(status = RoomStatus.FINISHED, version = playing.version + 3)))
+            assertEquals(true, litAfter(Fixtures.settlement))
+            assertEquals(false, litAfter(null))
+        }
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun votes() {
         val room = Fixtures.playing(Fixtures.other)
@@ -211,6 +240,12 @@ class ScreenTest {
 
     private class Stage(val activity: ComponentActivity, private val clock: BroadcastFrameClock) {
         private var now = 0L
+
+        /** 是否有界面要求保持亮屏。 */
+        val lit get() = activity.window.decorView.allViews.any { it.keepScreenOn }
+
+        /** 只推进主线程时钟，不产生新帧，用于跳过较长的等待。 */
+        fun idle(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
 
         fun settle(millis: Long) {
             val end = now + millis
