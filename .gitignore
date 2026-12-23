@@ -11,3 +11,4 @@ data/
 *.jks
 /keystore.properties
 deploy/.env
+.claude/worktrees/

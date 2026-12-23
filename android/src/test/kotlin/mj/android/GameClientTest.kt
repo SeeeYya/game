@@ -122,6 +122,17 @@ class GameClientTest {
         assertEquals("Bearer ${auth.token}", request.getHeader("Authorization"))
     }
 
+    @Test fun retiredServerMovesToDirectAddressAndKeepsAuth() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
+            val prefs = Prefs(activity.get())
+            prefs.save("https://mj.caixukun.cv", auth)
+            assertEquals("https://8.134.134.53:18443", prefs.server)
+            assertEquals(auth, prefs.auth)
+            prefs.save("https://mj.example.com", auth)
+            assertEquals("https://mj.example.com", prefs.server)
+        }
+    }
+
     @Test fun soundDefaultsOnAndSurvivesLogoutAndRestart() {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activity ->
             val client = ViewModelProvider(activity.get())[GameClient::class.java]
