@@ -17,9 +17,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mj.android.net.GameClient
 import mj.android.ui.GameApp
+import mj.android.update.Updater
 
 class MainActivity : ComponentActivity() {
     private val client: GameClient by viewModels()
+    private val updater: Updater by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,16 +35,22 @@ class MainActivity : ComponentActivity() {
                 playTableSounds(applicationContext, client.state)
             }
         }
+        // 调试包与正式包签名不同，无法覆盖安装，不自动提示。
+        if (!BuildConfig.DEBUG) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { updater.autoCheck() }
+        }
         val music = BackgroundMusic(applicationContext)
         lifecycleScope.launch(Dispatchers.Default) {
             repeatOnLifecycle(Lifecycle.State.RESUMED) { music.play(client.state) }
         }
         setContent {
             val state by client.state.collectAsStateWithLifecycle()
+            val update by updater.state.collectAsStateWithLifecycle()
             GameApp(
                 state, client::send, client::play, client::login, client::restore, client::logout,
                 client::dismissNotice, client::showHistory, client::backFromHistory, client::setMusicEnabled,
                 client::setSoundEnabled, client::setVoiceEnabled, client::setVoice, client::setVibrationEnabled,
+                update, updater::checkNow, updater::download, { updater.install(this) }, updater::dismiss,
             )
         }
     }

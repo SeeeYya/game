@@ -26,6 +26,7 @@ import mj.android.net.ClientState
 import mj.android.net.Connection
 import mj.android.net.name
 import mj.android.ui.tiles.TileFace
+import mj.android.update.UpdateState
 import mj.rules.api.Action
 import mj.rules.api.Tile
 import mj.shared.*
@@ -49,6 +50,11 @@ fun GameApp(
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
+    update: UpdateState = UpdateState(),
+    checkUpdate: () -> Unit = {},
+    downloadUpdate: () -> Unit = {},
+    installUpdate: () -> Unit = {},
+    dismissUpdate: () -> Unit = {},
 ) {
     MaterialTheme(colorScheme = Scheme) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Dark).displayCutoutPadding()) {
@@ -60,7 +66,8 @@ fun GameApp(
                     if (state.room?.status != RoomStatus.PLAYING) Landscape(dimmed = state.player != null)
                     if (state.player == null) Login(state, login, restore)
                     else Home(state, send, play, logout, showHistory, backFromHistory,
-                        setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
+                        setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled, update, checkUpdate)
+                    if (update.visible(state)) UpdateDialog(update, downloadUpdate, installUpdate, dismissUpdate)
                     state.notice?.let { message ->
                         LaunchedEffect(message) {
                             delay(4200)
@@ -89,6 +96,8 @@ private fun Home(
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
+    update: UpdateState,
+    checkUpdate: () -> Unit,
 ) {
     // 进入界面前已有的终局画面视为播过，避免重建界面时重放。
     var played by remember { mutableLongStateOf(state.finale?.id ?: 0) }
@@ -188,7 +197,7 @@ private fun Home(
     }
     settings?.let {
         Settings(state, it, logout, { page -> settings = page },
-            setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled)
+            setMusicEnabled, setSoundEnabled, setVoiceEnabled, setVoice, setVibrationEnabled, update.step, checkUpdate)
     }
     if (vote && room != null && !finished) Vote(room, send) { vote = false }
 }

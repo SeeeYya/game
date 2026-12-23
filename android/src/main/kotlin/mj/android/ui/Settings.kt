@@ -30,6 +30,7 @@ import mj.android.R
 import mj.android.data.Voice
 import mj.android.net.ClientState
 import mj.android.net.summarizePings
+import mj.android.update.UpdateStep
 
 internal enum class SettingsPage { GENERAL, DIAGNOSTICS }
 
@@ -44,6 +45,8 @@ internal fun Settings(
     setVoiceEnabled: (Boolean) -> Unit,
     setVoice: (Voice) -> Unit,
     setVibrationEnabled: (Boolean) -> Unit,
+    update: UpdateStep = UpdateStep.IDLE,
+    checkUpdate: () -> Unit = {},
     version: String = BuildConfig.VERSION_NAME,
 ) {
     var address by remember(state.server) { mutableStateOf(state.server) }
@@ -79,6 +82,8 @@ internal fun Settings(
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Pill("网络诊断", fill = Jade, ink = Paper) { onPage(SettingsPage.DIAGNOSTICS) }
+                    Spacer(Modifier.width(10.dp))
+                    Pill(update.label, fill = Jade, ink = Paper, enabled = update != UpdateStep.CHECKING, click = checkUpdate)
                     Spacer(Modifier.weight(1f))
                     Link(if (state.server == address) "退出登录" else "保存地址并退出", Coral) {
                         onPage(null)
@@ -89,6 +94,17 @@ internal fun Settings(
         }
     }
 }
+
+private val UpdateStep.label: String
+    get() = when (this) {
+        UpdateStep.IDLE -> "检查更新"
+        UpdateStep.CHECKING -> "检查中…"
+        UpdateStep.LATEST -> "已是最新"
+        UpdateStep.CHECK_FAILED -> "检查失败"
+        UpdateStep.AVAILABLE -> "有新版本"
+        UpdateStep.DOWNLOADING -> "下载中…"
+        UpdateStep.READY -> "安装更新"
+    }
 
 @Composable
 private fun SettingSwitch(title: String, checked: Boolean, change: (Boolean) -> Unit, modifier: Modifier = Modifier) {

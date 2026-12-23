@@ -318,3 +318,21 @@ echo | openssl s_client -connect 8.134.134.53:18443 2>/dev/null | openssl x509 -
 ```
 
 所有玩家同时无法登录而服务健康时，先看证书是否过期。停用直连时删除 `sites-enabled/linshui-mj` 软链接并 reload nginx，再执行 `sudo systemctl disable --now linshui-mj-cert.timer`。
+
+## 11. 发布 App 更新
+
+App 回到前台时检查 `https://8.134.134.53:18443/app/version.json`（一小时内不重复），在登录页或大厅提示新版本，下载并校验后打开系统安装界面。设置页可手动检查。更新源是打包时写入的默认服务器，与登录页填写的地址无关。调试包签名不同，不会自动提示。
+
+首次使用前在服务器上建目录，并更新 nginx 站点（见第 10 节）：
+
+```bash
+sudo install -d -m 755 -o admin -g admin /var/www/linshui-mj /var/www/linshui-mj/app
+```
+
+之后每次提交改动后执行一条命令。脚本构建正式包，核对版本号、签名和默认服务器，上传后再下载一遍校验：
+
+```bash
+tools/publish-apk.sh admin@8.134.134.53 $'· 第一条说明\n· 第二条说明'
+```
+
+新玩家从 `https://8.134.134.53:18443/app/latest.apk` 安装，链接固定不变。改动了通信协议、旧版无法继续使用时加 `--required`，旧版玩家必须更新后才能继续。服务端改动仍用 `tools/deploy-remote.sh` 部署。

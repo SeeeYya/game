@@ -36,6 +36,10 @@ import mj.android.ui.SCREEN_ON_MILLIS
 import mj.android.ui.Settings
 import mj.android.ui.SettingsPage
 import mj.android.net.reduce
+import mj.android.ui.UpdateDialog
+import mj.android.update.Release
+import mj.android.update.UpdateState
+import mj.android.update.UpdateStep
 import mj.rules.api.*
 import mj.shared.ExtendVote
 import mj.shared.RoomStatus
@@ -59,6 +63,17 @@ import java.time.Duration
 class ScreenTest {
     @Test fun login() = capture("login", ClientState(BuildConfig.DEFAULT_SERVER_URL))
     @Test fun settings() = capture("settings", Fixtures.state, SettingsPage.GENERAL)
+    @Test fun update() {
+        val release = Release(60, "0.1.60+abc1234", file = "", size = 7_940_000, sha256 = "",
+            notes = "· 牌面改为线下常见的绿红黑样式\n· 本人胡牌前不显示他人的牌型和番数\n· 断线后更快重连，入座后保持亮屏")
+        for ((name, update) in listOf(
+            "update" to UpdateState(UpdateStep.AVAILABLE, release),
+            "update-downloading" to UpdateState(UpdateStep.DOWNLOADING, release, progress = .42f),
+        )) show({ Fixtures.state }, { UpdateDialog(update, {}, {}, {}) }) {
+            settle(SETTLE)
+            captureScreenRoboImage("screenshots/$name.png")
+        }
+    }
     @Test fun diagnostics() = capture("diagnostics", Fixtures.state.copy(
         diagnostics = NetworkDiagnostics(
             network = "Wi-Fi",
