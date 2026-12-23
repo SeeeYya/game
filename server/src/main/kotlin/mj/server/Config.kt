@@ -6,9 +6,11 @@ data class Config(
     val adminToken: String? = null,
     val bots: Boolean = false,
     val botDelayMs: Long = 800,
+    /** 掉线后投票仍等该玩家表态的时间。 */
+    val voteGraceMs: Long = 60_000,
 ) {
     init {
-        require(port in 1..65535 && botDelayMs >= 0)
+        require(port in 1..65535 && botDelayMs >= 0 && voteGraceMs >= 0)
     }
 
     companion object {
@@ -18,6 +20,7 @@ data class Config(
             adminToken = System.getenv("MJ_ADMIN_TOKEN"),
             bots = System.getenv("MJ_BOTS").toBoolean(),
             botDelayMs = System.getenv("MJ_BOT_DELAY_MS")?.toLong() ?: 800,
+            voteGraceMs = System.getenv("MJ_VOTE_GRACE_MS")?.toLong() ?: 60_000,
         )
     }
 }

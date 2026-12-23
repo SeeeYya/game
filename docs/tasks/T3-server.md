@@ -11,6 +11,7 @@
 | `MJ_ADMIN_TOKEN` | 无 | 未设置时 `/api/admin/*` 一律拒绝 |
 | `MJ_BOTS` | `false` | 开启开发用机器人 |
 | `MJ_BOT_DELAY_MS` | 800 | 机器人每步操作前的延迟 |
+| `MJ_VOTE_GRACE_MS` | 60000 | 掉线后投票仍等该玩家表态的宽限期 |
 
 ## 命令行子命令
 
@@ -29,7 +30,7 @@
 5. **牌局操作**：`Play` 转给 `Round.apply`。按 `actionId` 在房间内去重，重复请求返回首次的 `ActionResult`。`RejectCode` 映射为同名 `ErrorCode`。
 6. **广播**：房间每次变化 `version` 加 1，给房间内每个在线玩家发按其座位裁剪的 `RoomUpdate`（`round = round.view(seat)`），附本次公开事件。大厅摘要变化时给所有在线连接发 `Lobby`。
 7. **离线**：断线保留座位，`RoomSeat.online` 置 false，不替其操作。重连后发最新快照。
-8. **解散**：牌局中任一玩家发起 `VoteDissolve(true)`，其余在线真人全部同意则解散，任一反对则取消投票。已完成的局保留在战绩中。
+8. **解散**：牌局中任一玩家发起 `VoteDissolve(true)`，其余在线真人全部同意则解散，任一反对则取消投票。掉线者在宽限期内仍须表态，超时未归才不再等待。已完成的局保留在战绩中。
 9. **持久化**：SQLite 表至少包括 players、sessions、invites、rooms（房间 JSON，含 `Round.snapshot()`）、round_results、processed_actions。每次成功操作在一个事务里写入房间快照和动作记录，然后再广播。启动时恢复所有未结束的房间，用 `RoundFactory.restore` 还原牌局。
 10. **机器人**（`MJ_BOTS=true`）：`AddBot` 在空位加入机器人（`PlayerInfo.isBot = true`），机器人自动准备。轮到机器人有合法操作时，延迟后按简单策略行动：定缺选张数最少的一门；能胡就胡；能杠就杠；碰牌随机；出牌优先缺门牌，其次孤张字牌、孤张边张，再次随机。机器人不计入在线人数，房间只剩机器人时自动解散。
 

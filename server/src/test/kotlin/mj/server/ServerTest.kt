@@ -192,7 +192,7 @@ class ServerTest {
 
     @Test
     fun sharedDecisionPrivateHandsVoteAndDuplicateActions() = withDatabase { config ->
-        serve(config) {
+        serve(config.copy(voteGraceMs = 50)) {
             val players = List(4) { player() }
             val id = players[0].create().roomId
             for (i in 1..3) players[i].sendMsg(ClientMsg.JoinRoom(id, i))

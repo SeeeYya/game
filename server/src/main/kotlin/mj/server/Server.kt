@@ -5,6 +5,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationStopPreparing
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.ApplicationStopping
 import io.ktor.server.application.install
@@ -63,6 +64,8 @@ fun Application.gameServer(config: Config, factory: RoundFactory = LinshuiRounds
     val db = Database(config.db)
     val lifecycle = SupervisorJob()
     val background = CoroutineScope(lifecycle + Dispatchers.IO)
+    // 停服时引擎先发 StopPreparing 再断开各连接，此时就停止后台任务，掉线宽限不会在停服途中到期计票。
+    monitor.subscribe(ApplicationStopPreparing) { lifecycle.cancel() }
     monitor.subscribe(ApplicationStopping) { lifecycle.cancel() }
     monitor.subscribe(ApplicationStopped) { lifecycle.invokeOnCompletion { db.close() } }
     val accounts = Accounts(db)

@@ -3,7 +3,7 @@
 为服务端提供容器化部署和日常运维脚本。服务端由 T3 并行开发，入口与子命令约定如下（以 T3 卡为准）：
 
 - `./gradlew :server:buildFatJar` 产出 `server/build/libs/game-server.jar`。
-- 无参数启动服务，监听 `MJ_PORT`（默认 8080），数据库 `MJ_DB`。其他变量：`MJ_ADMIN_TOKEN`、`MJ_BOTS`、`MJ_BOT_DELAY_MS`。
+- 无参数启动服务，监听 `MJ_PORT`（默认 8080），数据库 `MJ_DB`。其他变量：`MJ_ADMIN_TOKEN`、`MJ_BOTS`、`MJ_BOT_DELAY_MS`、`MJ_VOTE_GRACE_MS`。
 - 子命令：`invite <n>`、`backup <path>`、`close-room <roomId>`。
 - 健康检查：`GET /api/health` 返回 `ok`。
 

@@ -31,10 +31,18 @@ internal data class Change(
 )
 
 /** 所有方法均在该房间的 mutex 内调用，直到提交、生成各家视图并入队完毕。 */
-internal class Room(initial: RoomState, private val factory: RoundFactory, private val store: RoomStore) {
+internal class Room(
+    initial: RoomState,
+    private val factory: RoundFactory,
+    private val store: RoomStore,
+    private val stopping: () -> Boolean,
+) {
     val mutex = Mutex()
     var botPending = false
     var botFailures = 0
+
+    /** 各座位当前的掉线宽限标记，不在宽限期内为 null。每次掉线换新标记，只放内存。 */
+    val grace = arrayOfNulls<Any>(SEATS)
     var state = initial
         private set
     private var round = initial.snapshot?.let(factory::restore)
@@ -75,8 +83,7 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
 
     fun presence(index: Int, online: Boolean): Change {
         val seat = state.seats[index]!!
-        val next = state.withSeat(index, seat.copy(online = online))
-        return if (online) Change(next) else voteResult(next)
+        return Change(state.withSeat(index, seat.copy(online = online)))
     }
 
     fun join(player: PlayerInfo, requested: Int?): Change {
@@ -144,8 +151,12 @@ internal class Room(initial: RoomState, private val factory: RoundFactory, priva
         return voteResult(state.copy(extend = vote.copy(votes = votes)))
     }
 
+    /** 宽限期结束或有人重连后，按现有表态重新计票。 */
+    fun recount() = voteResult(state)
+
     private fun voteResult(next: RoomState): Change {
-        val checked = next.checkVote()
+        // 停服期间只记录表态，重启后有人重连时再计票。
+        val checked = if (stopping()) next else next.checkVote { grace[it] != null }
         return Change(checked, reason = if (checked.finished) "投票解散" else null)
     }
 
