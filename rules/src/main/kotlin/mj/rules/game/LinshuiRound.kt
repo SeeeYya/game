@@ -41,6 +41,8 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             Phase.PLAYING -> if (state.current in state.decisions) listOf(state.current) else othersInOrder()
             Phase.FINISHED -> emptyList()
         }
+        // 与线下一致，胡牌不报牌型和番数。本人胡牌或局末才公开，收付金额等于番数，一并隐藏。
+        val open = phase == Phase.FINISHED || state.wins.any { it.seat == seat }
         return RoundView(
             roundNo = roundNo,
             mySeat = seat,
@@ -55,7 +57,7 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
                 SeatView(
                     index, other.hand.size, other.melds.toList(), other.discards.toList(),
                     other.missing.takeIf { seat == index || phase != Phase.DING_QUE },
-                    other.missing != null, state.wins.find { it.seat == index },
+                    other.missing != null, state.wins.find { it.seat == index }?.let { if (open) it else it.concealed() },
                 )
             },
             lastDiscard = state.lastDiscardSeat?.let { players[it].discards.last() },
@@ -65,7 +67,7 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             legal = decision?.legal?.toList().orEmpty(),
             waitingFor = waiting,
             passedHu = player.passedHu,
-            payments = state.payments.toList(),
+            payments = if (open) state.payments.toList() else emptyList(),
             result = result,
         )
     }

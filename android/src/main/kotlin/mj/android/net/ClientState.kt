@@ -20,7 +20,7 @@ data class MatchHistory(
 
 /**
  * 待播放的牌桌动画。状态流会合并连续更新，所以事件进队列，界面按递增的 id 取未播过的部分。
- * net 为本次更新新增收付的四家净额，只挂在该次更新的最后一条胡牌或终局事件上。
+ * net 为本次更新新公开收付的四家净额（本人胡牌或局末时补上此前隐藏的部分），只挂在该次更新的最后一条胡牌或终局事件上。
  */
 data class TableEvent(val id: Long, val mySeat: Int, val event: RoundEvent, val net: List<Int>? = null)
 
@@ -198,7 +198,11 @@ internal fun RoundView.closing(events: List<RoundEvent>): RoundView = events.fol
                 lastDiscardSeat = current.lastDiscardSeat.takeUnless { taken },
             )
         }
-        is RoundEvent.Ended -> view.copy(phase = Phase.FINISHED, payments = event.result.payments, result = event.result)
+        is RoundEvent.Ended -> view.copy(
+            phase = Phase.FINISHED, payments = event.result.payments, result = event.result,
+            // 之前对未胡玩家隐藏的计番此时公开。
+            seats = view.seats.map { seat -> seat.copy(won = event.result.wins.find { it.seat == seat.seat }) },
+        )
         else -> view
     }
 }.copy(legal = emptyList(), waitingFor = emptyList(), myDrawn = null, robTile = null, robSeat = null)

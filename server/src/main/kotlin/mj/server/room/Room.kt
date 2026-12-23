@@ -7,6 +7,7 @@ import mj.rules.api.RoundFactory
 import mj.rules.api.RoundSetup
 import mj.rules.api.RoundView
 import mj.rules.api.SEATS
+import mj.rules.api.visibleTo
 import mj.server.auth.RequestError
 import mj.server.db.RecordedAction
 import mj.server.db.RoomStore
@@ -49,13 +50,14 @@ internal class Room(
     private val random = SecureRandom()
 
     fun view(seat: Int, events: List<RoundEvent> = emptyList()): ServerMsg.RoomUpdate {
+        val table = round?.view(seat)
         val view = RoomView(
             state.id, state.version, state.status, state.totalRounds, state.roundNo,
-            state.seats, seat, round?.view(seat), state.history, state.dissolve,
+            state.seats, seat, table, state.history, state.dissolve,
             match = if (state.finished) state.matchSummary() else null,
             extend = state.extend,
         )
-        return ServerMsg.RoomUpdate(view, events)
+        return ServerMsg.RoomUpdate(view, if (table == null) events else events.map { it.visibleTo(table) })
     }
 
     fun commit(block: Room.() -> Change): Change {

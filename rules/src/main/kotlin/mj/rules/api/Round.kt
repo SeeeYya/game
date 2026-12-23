@@ -45,7 +45,10 @@ data class RoundSetup(
     val ruleVersion: String = RULE_VERSION,
 )
 
-/** 公开事件，除局末 [RoundEvent.Ended] 亮出四家手牌外不含暗牌信息，服务端可原样广播给四家用于动画和日志。 */
+/**
+ * 公开事件，用于动画和日志。[RoundEvent.Won] 的计番会透露暗牌，发给未胡玩家前要经 [visibleTo] 裁剪，
+ * 其余事件除局末 [RoundEvent.Ended] 亮出四家手牌外不含暗牌信息，可原样广播。
+ */
 @Serializable
 sealed interface RoundEvent {
     @Serializable @SerialName("dealt") data class Dealt(val dealer: Int) : RoundEvent
@@ -68,7 +71,16 @@ data class WinRecord(
     val score: HandScore,
     /** 本局第几个胡牌（从 1 开始），一炮多响的赢家序号相同。 */
     val order: Int,
-)
+) {
+    /** 计番已对本人隐藏，见 [concealed]。 */
+    val scoreHidden: Boolean get() = score.pattern.isEmpty()
+
+    /** 只留下牌桌上看得到的抢杠、杠上花等事件，去掉牌型、番数和牌组。 */
+    fun concealed(): WinRecord {
+        val seen = score.items.filter { item -> WinEvent.entries.any { it.label == item.name } }
+        return copy(score = HandScore("", seen.map { it.copy(fan = 0) }, 0))
+    }
+}
 
 @Serializable
 data class Payment(val from: Int, val to: Int, val amount: Int, val reason: String)
@@ -107,7 +119,10 @@ data class SeatView(
     val won: WinRecord?,
 )
 
-/** 某个座位能看到的牌局快照。服务端按座位裁剪，不含牌墙和他人暗手。 */
+/**
+ * 某个座位能看到的牌局快照。服务端按座位裁剪，不含牌墙和他人暗手。
+ * 本人胡牌或局末之前，他人的胡牌记录不含计番，[payments] 为空。
+ */
 @Serializable
 data class RoundView(
     val roundNo: Int,
@@ -142,7 +157,14 @@ data class RoundView(
     val robTile: Tile? = null,
     /** 正在补杠（可被抢）的座位。 */
     val robSeat: Int? = null,
-)
+) {
+    /** 本人未胡且本局未结束，不能看牌型、番数、收付和战绩。 */
+    val scoresHidden: Boolean get() = phase != Phase.FINISHED && seats[mySeat].won == null
+}
+
+/** 按收信人的牌局视图裁剪事件。 */
+fun RoundEvent.visibleTo(view: RoundView): RoundEvent =
+    if (this is RoundEvent.Won && view.scoresHidden) RoundEvent.Won(wins.map { it.concealed() }) else this
 
 sealed interface ApplyResult {
     data class Ok(val events: List<RoundEvent>) : ApplyResult

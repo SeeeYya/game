@@ -22,6 +22,7 @@ import mj.rules.api.Tile
 import mj.rules.api.Tiles
 import mj.rules.api.TingResult
 import mj.rules.api.WinEvent
+import mj.rules.api.visibleTo
 import mj.rules.scoring.LinshuiScoring
 
 class RoundTest {
@@ -184,6 +185,35 @@ class RoundTest {
     }
 
     @Test
+    fun scoresStayHiddenUntilOwnWinOrRoundEnd() {
+        val evaluator = TestEvaluator { if (WinEvent.SELF_DRAW in it.events || it.winTile == tile("5w")) 5 else null }
+        val round = playing(evaluator, "5w")
+        val won = assertIs<RoundEvent.Won>(round.play(0, Action.Hu).first())
+        val winner = round.view(0)
+        assertFalse(winner.scoresHidden)
+        assertEquals(won.wins.single(), winner.seats[0].won)
+        assertEquals(3, winner.payments.size)
+        assertEquals(won, won.visibleTo(winner))
+        for (seat in 1..3) {
+            val view = round.view(seat)
+            assertTrue(view.scoresHidden)
+            assertTrue(view.payments.isEmpty())
+            val win = assertNotNull(view.seats[0].won)
+            assertTrue(win.scoreHidden)
+            assertEquals(0, win.score.total)
+            assertEquals(won.wins.single().copy(score = win.score), win)
+            assertEquals(RoundEvent.Won(listOf(win)), won.visibleTo(view))
+        }
+        // 后胡的人从本人胡牌起可以看到此前全部计番与收付，仍未胡的人看不到。
+        round.discard(1, "5w")
+        round.play(2, Action.Hu)
+        round.passAll()
+        assertEquals(won.wins.single(), round.view(2).seats[0].won)
+        assertEquals(4, round.view(2).payments.size)
+        assertTrue(round.view(1).seats[2].won!!.scoreHidden)
+    }
+
+    @Test
     fun laterPengSharesWinningDiscardAndDiscardsWithoutDrawing() {
         val starting = listOf(hands[0], hands[2], hands[1], hands[3])
         val round = playing(LinshuiScoring, "9w", starting)
@@ -202,7 +232,7 @@ class RoundTest {
         assertNull(view.myDrawn)
         assertEquals(67, view.wallRemaining)
         assertTrue(view.seats[0].discards.isEmpty())
-        assertEquals(0 to 1, view.payments.single().let { it.from to it.to })
+        assertEquals(0 to 1, round.view(1).payments.single().let { it.from to it.to })
         round.discard(2, "2z")
         round.passAll()
         assertEquals(tile("9w"), round.view(3).myDrawn)
@@ -278,7 +308,7 @@ class RoundTest {
         assertEquals(listOf(2, 3), wins.map { it.seat })
         assertEquals(listOf(1, 1), wins.map { it.order })
         assertEquals(RoundEvent.Melded(1, Meld(MeldKind.PENG, tile("5w"), 0)), events.last())
-        assertEquals(listOf(0 to 2, 0 to 3), round.view(1).payments.map { it.from to it.to })
+        assertEquals(listOf(0 to 2, 0 to 3), round.view(2).payments.map { it.from to it.to })
         round.discard(1, "2z")
         round.passAll()
         assertEquals(tile("9w"), round.view(0).myDrawn)

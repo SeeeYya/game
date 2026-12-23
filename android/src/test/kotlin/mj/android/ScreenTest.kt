@@ -72,9 +72,9 @@ class ScreenTest {
     @Test fun responding() = room("responding", Fixtures.playing(Fixtures.responding))
     @Test fun drawn() = room("drawn", Fixtures.playing(Fixtures.drawn))
     @Test fun other() = room("other-turn", Fixtures.playing(Fixtures.other))
-    /** 牌局进行中打开战绩，默认停在上一局。 */
+    /** 本人胡牌后在牌局进行中打开战绩，默认停在上一局。 */
     @Test fun lastRound() {
-        val room = Fixtures.playing(Fixtures.other.copy(roundNo = 2)).copy(roundNo = 2, history = listOf(Fixtures.result))
+        val room = Fixtures.playing(Fixtures.watching.copy(roundNo = 2)).copy(roundNo = 2, history = listOf(Fixtures.result))
         val state = Fixtures.state.copy(roomId = room.roomId, room = room)
         show({ state }) {
             settle(SETTLE)
@@ -116,6 +116,7 @@ class ScreenTest {
         val win = Fixtures.win.copy(seat = 0, tile = tile, fromSeat = null)
         val second = Fixtures.win.copy(fromSeat = 2)
         animate("hu", before, next(Fixtures.other.copy(payments = (1..3).map { Payment(it, 0, 15, "自摸") }), RoundEvent.Won(listOf(win))), 150, 900)
+        animate("hidden-hu", before, next(Fixtures.other, RoundEvent.Won(listOf(second.concealed()))), 900)
         animate("double-hu", before, next(Fixtures.other.copy(payments = listOf(Payment(2, 1, 15, ""), Payment(2, 3, 15, ""))),
             RoundEvent.Won(listOf(second, second.copy(seat = 3)))), 900)
         val ended = before.reduce(ServerMsg.RoomUpdate(Fixtures.settlement.copy(version = 18),

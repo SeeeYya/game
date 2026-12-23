@@ -101,6 +101,8 @@ internal object Fixtures {
         },
         legal = listOf(Action.Pass, Action.Hu),
     )
+    /** 本人已胡，可以看战绩。 */
+    val watching = other.copy(seats = other.seats.map { if (it.seat == 0) it.copy(won = win.copy(seat = 0)) else it })
     val melds = actions.copy(
         currentSeat = 0, waitingFor = listOf(0),
         myHand = Tiles.parse("12z"), myDrawn = tile("2z"),
