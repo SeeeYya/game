@@ -82,7 +82,7 @@ internal fun Celebration() {
     val time = remember { Animatable(0f) }
     LaunchedEffect(Unit) { time.animateTo(1f, tween(CELEBRATION_MILLIS, easing = LinearEasing)) }
     val flakes = remember { Random(11).let { random -> List(70) { Flake(random) } } }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.toScreenEdges().fillMaxSize()) {
         val t = time.value
         val fade = minOf(t * 12, (1 - t) * 5, 1f).coerceAtLeast(0f)
         drawRect(Brush.radialGradient(0f to Color(0x33000000), 1f to Color(0xc0000000), center = center, radius = size.width * .6f), alpha = fade)

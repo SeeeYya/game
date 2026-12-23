@@ -49,7 +49,7 @@ internal fun Settings(
     var address by remember(state.server) { mutableStateOf(state.server) }
     val diagnostics = page == SettingsPage.DIAGNOSTICS
     val back = { onPage(if (diagnostics) SettingsPage.GENERAL else null) }
-    Box(Modifier.fillMaxSize().background(Dark.copy(alpha = .34f)))
+    Box(Modifier.toScreenEdges().fillMaxSize().background(Dark.copy(alpha = .34f)))
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.padding(12.dp).width(if (diagnostics) 540.dp else 420.dp)

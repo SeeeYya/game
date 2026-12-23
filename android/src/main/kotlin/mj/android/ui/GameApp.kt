@@ -9,6 +9,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -104,12 +107,16 @@ private fun Home(
     BackHandler(roundHistory) { roundHistory = false }
     BackHandler(archive != null, onBack = backFromHistory)
     val table = room?.round?.takeIf { archive == null && !roundHistory && !settling }
+    val edges = cutoutEdges()
     Box(Modifier.fillMaxSize()) {
         if (room != null && table != null) {
             Table(room, table, finale == null && state.pending == null && state.connection == Connection.ONLINE, play)
         }
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().background(if (table == null) Color(0xb3041512) else Color.Transparent).padding(horizontal = 16.dp).height(44.dp),
+            Row(Modifier.fillMaxWidth().drawBehind {
+                if (table == null) drawRect(Color(0xb3041512), Offset(-edges.left, -edges.top),
+                    Size(size.width + edges.left + edges.right, size.height + edges.top))
+            }.padding(horizontal = 16.dp).height(44.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 TileFace(Tile.ZHONG, 19.dp)
                 Spacer(Modifier.width(9.dp))

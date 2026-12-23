@@ -26,8 +26,10 @@ import androidx.compose.ui.unit.dp
 import mj.android.R
 import mj.android.ui.Launch
 import mj.android.ui.Position
+import mj.android.ui.cutoutEdges
 import mj.android.ui.position
 import mj.android.ui.tiles.rememberTileArt
+import mj.android.ui.toScreenEdges
 import mj.rules.api.*
 
 private const val GANG_GLOW = 0xff5cb8ff.toInt()
@@ -132,8 +134,10 @@ private fun Backdrop(camera: Camera) {
         BitmapFactory.decodeResource(context.resources, R.drawable.table, BitmapFactory.Options().apply { inScaled = false })
     }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
-        val at = camera.backdropAt
+    val edges = cutoutEdges()
+    Canvas(Modifier.toScreenEdges().fillMaxSize().graphicsLayer()) {
+        // 相机坐标以内容区左上角为原点，画布则从屏幕左上角起。
+        val at = camera.backdropAt + edges.topLeft
         val size = camera.backdropSize
         val area = RectF(at.x, at.y, at.x + size.width, at.y + size.height)
         drawIntoCanvas { canvas ->
