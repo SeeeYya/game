@@ -14,6 +14,7 @@ import mj.rules.api.RoundView
 import mj.rules.api.SEATS
 import mj.rules.api.Tile
 import mj.rules.api.Tiles
+import mj.rules.api.WinEvent
 import mj.rules.scoring.LinshuiScoring
 
 class RandomRoundTest {
@@ -26,6 +27,15 @@ class RandomRoundTest {
             } else {
                 null
             }
+        })
+    }
+
+    @Test
+    fun thousandSeedsWithFrequentRobbery() {
+        // 补杠必可抢，杠后常可自摸或点炮，覆盖抢杠和杠后胡牌的轮转。
+        simulate(TestEvaluator { input ->
+            val afterGang = input.events.any { it == WinEvent.GANG_SHANG_HUA || it == WinEvent.GANG_SHANG_PAO }
+            if (WinEvent.QIANG_GANG in input.events || afterGang && input.winTile.id % 3 == 0) 5 else null
         })
     }
 
@@ -95,12 +105,36 @@ class RandomRoundTest {
         private var discardPending = false
         private var drawn: Tile? = wall[52]
         private val winsSharingMeld = mutableSetOf<Int>()
+        private val active = (0 until SEATS).toMutableSet()
+        private var lastUser = dealer
 
         init {
             hands[dealer] += wall[52]
         }
 
+        // 每张牌按来源起的座次取最后一位用牌者，除杠后补摸外，都由其下一位在局玩家摸牌。
+        private fun verifyTurn(events: List<RoundEvent>) {
+            val wins = events.filterIsInstance<RoundEvent.Won>().flatMap { it.wins }
+            val melded = events.filterIsInstance<RoundEvent.Melded>().singleOrNull()
+            val claim = melded?.takeIf { it.meld.kind == MeldKind.PENG || it.meld.kind == MeldKind.MING_GANG }
+            val users = wins.map { it.seat } + listOfNotNull(claim?.seat)
+            if (users.isNotEmpty()) {
+                val source = wins.firstOrNull()?.let { it.fromSeat ?: it.seat } ?: checkNotNull(claim?.meld?.fromSeat)
+                lastUser = users.maxBy { (it - source + SEATS) % SEATS }
+            }
+            active -= wins.map { it.seat }.toSet()
+            val drew = events.filterIsInstance<RoundEvent.Drew>().singleOrNull() ?: return
+            if (melded != null) {
+                assertEquals(melded.seat, drew.seat)
+            } else {
+                val next = (1..SEATS).map { (lastUser + it) % SEATS }.first { it in active }
+                assertEquals(next, drew.seat, "最后用牌者 $lastUser，事件 $events")
+                lastUser = drew.seat
+            }
+        }
+
         fun update(events: List<RoundEvent>) {
+            verifyTurn(events)
             val won = events.filterIsInstance<RoundEvent.Won>().singleOrNull()
             if (won != null && events.any { it is RoundEvent.Melded }) {
                 winsSharingMeld += won.wins.first().order

@@ -79,6 +79,23 @@ class WinEventTest {
     }
 
     @Test
+    fun singleRobberResumesAfterWinner() {
+        // 1 补杠，2 放过，0 抢杠。应由 0 的下家 1 摸牌，不回到 2。
+        val starting = listOf("5w 123456789s 67w 11z") + hands.drop(1)
+        val round = prepareBuGang(starting)
+        round.play(1, Action.Gang(five))
+        round.play(2, Action.Pass)
+        val restored = LinshuiRounds(LinshuiScoring).restore(round.snapshot())
+        for (game in listOf(round, restored)) {
+            val events = game.play(0, Action.Hu)
+            assertEquals(0, assertIs<RoundEvent.Won>(events.first()).wins.single().seat)
+            assertEquals(RoundEvent.Drew(1), events.last())
+            assertEquals(listOf(1), game.view(1).waitingFor)
+            assertEquals(eight, game.view(1).myDrawn)
+        }
+    }
+
+    @Test
     fun multipleRobbersResumeAfterLastWinner() {
         val starting = listOf("5w 123456789s 67w 11z") + hands.drop(1)
         val round = prepareBuGang(starting)

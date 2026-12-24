@@ -267,8 +267,8 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
 
     private fun win(tile: Tile, winners: List<Int>, from: Int?) {
         events += RoundEvent.Won(state.recordWins(tile, winners, from))
-        // 多人抢同一张补杠也按一炮多响轮转。
-        advance(if (winners.size > 1) winners.last() else state.current)
+        // 自摸和抢杠也从最后一位胡牌人之后继续，抢杠与点炮的轮转一致。
+        advance(winners.last())
     }
 
     private fun othersInOrder(after: Int = state.current): List<Int> {

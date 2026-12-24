@@ -317,6 +317,20 @@ class RoundTest {
     }
 
     @Test
+    fun selfDrawAfterSharedGangResumesAfterSelfDrawer() {
+        // 0 出牌，1 直杠，3 胡，1 杠上花。按 1 自摸的牌重新计算，轮到 2 而不是 0。
+        val starting = hands.toMutableList()
+        starting[1] = "555w 123789w 456s 1z"
+        val round = playing(TestEvaluator { 5 }, "9w 1p", starting)
+        round.discard(0, "5w")
+        round.play(1, Action.Gang(tile("5w")))
+        round.play(2, Action.Pass)
+        assertEquals(RoundEvent.Drew(1), round.play(3, Action.Hu).last())
+        assertEquals(RoundEvent.Drew(2), round.play(1, Action.Hu).last())
+        assertEquals(tile("1p"), round.view(2).myDrawn)
+    }
+
+    @Test
     fun multipleWinnersShareOneDiscardWithPeng() {
         val round = playing(TestEvaluator { if (it.winTile == tile("5w")) 5 else null }, "9w")
         round.discard(0, "5w")
