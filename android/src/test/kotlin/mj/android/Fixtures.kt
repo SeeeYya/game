@@ -136,5 +136,21 @@ internal object Fixtures {
         },
         lastDiscard = tile("1p"), lastDiscardSeat = 3,
     )
+    private fun won(seat: Int, code: String, from: Int?, order: Int = 1) = win.copy(seat = seat, tile = tile(code), fromSeat = from, order = order)
+    private fun RoundView.winning(vararg wins: WinRecord) = copy(
+        payments = wins.flatMap { w -> (w.fromSeat?.let(::listOf) ?: (seats.indices - w.seat)).map { Payment(it, w.seat, 15, "") } },
+        seats = seats.map { s ->
+            val w = wins.find { it.seat == s.seat }
+            s.copy(won = w, handCount = if (w != null && w.fromSeat == null) s.handCount + 1 else s.handCount)
+        },
+    )
+    /** 已有人胡牌的牌桌：碰杠与胡张分在两侧、本家胡牌、满手 13 张时的上下边界。 */
+    val won = mapOf(
+        "sides" to drawn.winning(won(1, "8w", 2), won(3, "3p", null, 2)),
+        "self" to other.copy(currentSeat = 3, waitingFor = listOf(3)).winning(won(0, "4w", 1), won(2, "5p", 0, 2)),
+        "full" to other.unmelded().winning(won(2, "5s", 1), won(3, "5s", 1)),
+        "full-right" to other.copy(currentSeat = 3, waitingFor = listOf(3)).unmelded().winning(won(1, "5p", 2)),
+    )
+    private fun RoundView.unmelded() = copy(seats = seats.map { if (it.seat == mySeat) it else it.copy(handCount = 13, melds = emptyList()) })
     fun playing(round: RoundView) = room.copy(roundNo = 1, status = RoomStatus.PLAYING, round = round)
 }

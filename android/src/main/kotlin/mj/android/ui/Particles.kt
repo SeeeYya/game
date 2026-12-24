@@ -139,7 +139,7 @@ internal fun CoinFlight(net: List<Int>, mySeat: Int) {
 private fun DrawScope.cardCenter(side: Position) = when (side) {
     Position.LEFT -> Offset(46.dp.toPx(), 106.dp.toPx())
     Position.RIGHT -> Offset(size.width - 46.dp.toPx(), 106.dp.toPx())
-    Position.TOP -> Offset(215.dp.toPx(), 22.dp.toPx())
+    Position.TOP -> Offset((topPlayerStart(size.width.toDp()) + 19.dp).toPx(), 22.dp.toPx())
     Position.BOTTOM -> Offset(46.dp.toPx(), size.height - 145.dp.toPx())
 }
 

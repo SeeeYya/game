@@ -31,9 +31,12 @@ import mj.android.ui.position
 import mj.android.ui.tiles.rememberTileArt
 import mj.android.ui.toScreenEdges
 import mj.rules.api.*
+import kotlin.math.abs
 
 private const val GANG_GLOW = 0xff5cb8ff.toInt()
 private const val PENG_GLOW = 0xffffc94d.toInt()
+/** 胡张箭头的中心越出牌边的距离，以牌宽为单位。 */
+internal const val WON_ARROW_OUT = .05f
 
 @Composable
 internal fun rememberCamera(width: Dp, height: Dp): Camera {
@@ -106,10 +109,17 @@ private fun RoundView.enter(piece: Piece, first: Boolean, camera: Camera, thrown
             // 开局发牌：四张一组依次落下。
             first -> if (phase != Phase.DING_QUE) null
                 else Move(to.copy(z = to.z + 70, tilt = 130f), 240, 60 + piece.key.index / 4 * 130 + piece.key.index % 4 * 16, bounce = 2f)
-            piece.key.slot == 1 -> Move(to.copy(z = to.z + 34), 220, bounce = 1.5f)
+            piece.key.slot == DRAWN_SLOT -> Move(to.copy(z = to.z + 34), 220, bounce = 1.5f)
+            piece.key.slot == WON_SLOT -> Move(wonFrom(piece, to), 380, 120, arc = 30f, bounce = 5f)
             else -> null
         }
     }
+}
+
+/** 胡张的来处：点炮的从对方牌河末尾飞来，自摸的在原地翻开。 */
+private fun RoundView.wonFrom(piece: Piece, to: Pose): Pose {
+    val from = seats.first { it.seat == piece.key.seat }.won?.fromSeat ?: return to.copy(z = to.z + 34, tilt = 90f)
+    return river(seats.first { it.seat == from }.discards.size + 1, position(mySeat, from)).last()
 }
 
 private const val HAND_HEIGHT = 40f
@@ -124,7 +134,8 @@ private fun RoundView.describe() = seats.joinToString("；") { seat ->
     }
     val melds = seat.melds.joinToString("") { "，${if (it.kind.isGang) "杠" else "碰"}${it.tile.label}" }
     val river = seat.discards.joinToString("、") { it.label }.ifEmpty { "无" }
-    "$where 手牌 ${seat.handCount} 张$melds，弃牌 $river"
+    val won = seat.won?.let { "，已胡${it.tile.label}" }.orEmpty()
+    "$where 手牌 ${seat.handCount} 张$melds，弃牌 $river$won"
 }
 
 @Composable
@@ -184,7 +195,7 @@ private class ScenePainter(private val tiles: TilePainter) {
 
     private fun draw(canvas: NativeCanvas, camera: Camera, piece: Piece, pose: Pose) {
         tiles.draw(canvas, camera, pose, piece.tile, piece.highlighted)
-        piece.arrow?.let { arrow(canvas, camera, pose, it) }
+        piece.arrow?.let { arrow(canvas, camera, pose, it, piece.key.zone == Zone.HAND) }
     }
 
     /** 新碰杠的牌组下方扩散的辉光。 */
@@ -213,15 +224,20 @@ private class ScenePainter(private val tiles: TilePainter) {
         canvas.restore()
     }
 
-    /** 牌面上指向供牌人的金色箭头。 */
-    private fun arrow(canvas: NativeCanvas, camera: Camera, pose: Pose, to: Position) {
+    /** 牌面上指向供牌人的金色箭头。胡张只此一张，箭头跨在朝向对方的牌边上，不挡牌面中央。 */
+    private fun arrow(canvas: NativeCanvas, camera: Camera, pose: Pose, to: Position, edge: Boolean) {
         val dx = when (to) { Position.RIGHT -> 1f; Position.LEFT -> -1f; else -> 0f }
         val dy = when (to) { Position.TOP -> 1f; Position.BOTTOM -> -1f; else -> 0f }
         val z = pose.z + pose.width * TILE_D / 2
+        // 牌面高的方向与箭头同向时，牌边离中心更远。
+        val along = abs(dy * cosDeg(pose.yaw) - dx * sinDeg(pose.yaw)) > .5f
+        val shift = if (edge) pose.width * ((if (along) TILE_H else 1f) / 2 + WON_ARROW_OUT) else 0f
+        val x = pose.x + dx * shift
+        val y = pose.y + dy * shift
         fun outline(scale: Float) {
             val r = pose.width * scale
             fun point(along: Float, across: Float) =
-                camera.project(pose.x + r * (dx * along - dy * across), pose.y + r * (dy * along + dx * across), z)
+                camera.project(x + r * (dx * along - dy * across), y + r * (dy * along + dx * across), z)
             val tip = point(1f, 0f)
             val left = point(-.72f, .82f)
             val notch = point(-.36f, 0f)
