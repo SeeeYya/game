@@ -183,7 +183,9 @@ internal class Room(
                         snapshot = null,
                         dissolve = null,
                         seats = state.seats.mapIndexed { seat, member ->
-                            member!!.copy(total = member.total + ended.net[seat], ready = !final && member.player.isBot)
+                            member!!.copy(
+                                total = member.total + ended.net[seat], ready = !final && member.player.isBot, watching = null,
+                            )
                         },
                     )
                     // 延长投票未表决完时先不结束，由投票结果决定续局或结束。
@@ -192,6 +194,15 @@ internal class Room(
                 Change(next, result.events, record(null))
             }
         }
+    }
+
+    fun watch(index: Int, seat: Int?): Change {
+        if (seat != null && (seat !in 0 until SEATS || seat == index)) throw RequestError(ErrorCode.BAD_REQUEST, "座位无效")
+        val seats = round?.view(index)?.seats ?: return Change(state)
+        if (seats[index].won == null) throw RequestError(ErrorCode.BAD_REQUEST, "胡牌后才能观看")
+        // 选择送达时对方可能刚好胡牌，客户端随后会自动换人，不必报错。
+        if (seat != null && seats[seat].won != null) return Change(state)
+        return Change(state.withSeat(index, state.seats[index]!!.copy(watching = seat)))
     }
 
     fun nextBot(): RoundView? {

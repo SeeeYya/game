@@ -68,7 +68,7 @@ internal fun WinRecord.shout(): String {
     }
 }
 
-private fun TableEvent.cues(name: (Int) -> String): List<Cue> {
+private fun TableEvent.cues(mySeat: Int, name: (Int) -> String): List<Cue> {
     val event = event
     val middle = BiasAlignment(0f, -.14f)
     // 两侧同时有胡字时放到上方，互不遮挡。
@@ -92,27 +92,33 @@ private fun TableEvent.cues(name: (Int) -> String): List<Cue> {
     }
 }
 
+/** 正在播放的事件。bottom 为开始播放时位于下方的座位，换座后随旧视角淡出。 */
+private class Playing(val event: TableEvent, val bottom: Int)
+
 /** 碰杠胡大字与得分飘字。只播放进入界面之后到达的事件，不拦截触摸。 */
 @Composable
-internal fun TableEffects(events: List<TableEvent>, name: (Int) -> String) {
+internal fun TableEffects(events: List<TableEvent>, turn: SeatTurn, name: (Int) -> String) {
     var seen by remember { mutableLongStateOf(events.lastOrNull()?.id ?: 0) }
-    val playing = remember { mutableStateListOf<TableEvent>() }
+    val playing = remember { mutableStateListOf<Playing>() }
     LaunchedEffect(events) {
-        playing += events.filter { it.id > seen }
+        playing += events.filter { it.id > seen }.map { Playing(it, turn.target) }
         events.lastOrNull()?.let { seen = it.id }
     }
     Box(Modifier.fillMaxSize()) {
-        playing.forEach { event ->
+        playing.forEach { item ->
+            val event = item.event
             key(event.id) {
                 if (event.event is RoundEvent.Won) Celebration()
-                val cues = remember { event.cues(name) }
+                val cues = remember { event.cues(item.bottom, name) }
                 var left by remember { mutableIntStateOf(cues.size + if (event.net == null) 0 else 1) }
-                cues.forEach { cue -> Shout(cue, Modifier.align(cue.place)) { left-- } }
-                event.net?.let { net ->
-                    CoinFlight(net, event.mySeat)
-                    FloatingScores(net, event.mySeat) { left-- }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = turn.effectAlpha(item.bottom) }) {
+                    cues.forEach { cue -> Shout(cue, Modifier.align(cue.place)) { left-- } }
+                    event.net?.let { net ->
+                        CoinFlight(net, item.bottom)
+                        FloatingScores(net, item.bottom) { left-- }
+                    }
                 }
-                LaunchedEffect(left) { if (left <= 0) playing -= event }
+                LaunchedEffect(left) { if (left <= 0) playing -= item }
             }
         }
     }

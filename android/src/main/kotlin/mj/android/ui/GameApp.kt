@@ -122,9 +122,20 @@ private fun Home(
     BackHandler(archive != null, onBack = backFromHistory)
     val table = room?.round?.takeIf { archive == null && !roundHistory && !settling }
     val edges = cutoutEdges()
+    var watching by rememberWatching(room, state.connection == Connection.ONLINE && !state.resync, state.connectionId) {
+        send(ClientMsg.Watch(it))
+    }
+    val options = table?.watchable().orEmpty()
+    val turn = rememberSeatTurn(room?.roomId to room?.roundNo, room?.mySeat, table?.let { it.seenFrom(watching ?: it.mySeat).mySeat })
     Box(Modifier.fillMaxSize()) {
         if (room != null && table != null) {
-            Table(room, table, finale == null && state.pending == null && state.connection == Connection.ONLINE, play)
+            turn.Layers { seat ->
+                Table(room, table.seenFrom(seat), finale == null && state.pending == null && state.connection == Connection.ONLINE,
+                    hints = options.isEmpty(), play)
+            }
+            if (options.isNotEmpty()) {
+                WatchBar(room, options, watching, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 92.dp)) { watching = it }
+            }
         }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().drawBehind {
@@ -190,7 +201,7 @@ private fun Home(
                 room.status == RoomStatus.WAITING -> Waiting(room, send)
             }
         }
-        TableEffects(state.events) { seat -> room?.name(seat).orEmpty() }
+        TableEffects(state.events, turn) { seat -> room?.name(seat).orEmpty() }
         if (finale != null) {
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { played = finale.id })
         }

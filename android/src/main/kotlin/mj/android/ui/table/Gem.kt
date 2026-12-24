@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import mj.android.ui.LocalEntering
 import kotlin.math.abs
 
 private val GEM_WIDTH = 17.dp
@@ -21,7 +22,8 @@ private val GEM_HEIGHT = 30.dp
 @Composable
 internal fun Gem(camera: Camera, pose: Pose) {
     // 等弃牌落桌再出现。
-    val shown = remember { Animatable(0f) }
+    val entering = LocalEntering.current
+    val shown = remember { Animatable(if (entering()) 1f else 0f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, tween(160, 300)) }
     val loop = rememberInfiniteTransition()
     val bob = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse))

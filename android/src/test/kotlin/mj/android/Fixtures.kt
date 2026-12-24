@@ -103,6 +103,15 @@ internal object Fixtures {
     )
     /** 本人已胡，可以看战绩。 */
     val watching = other.copy(seats = other.seats.map { if (it.seat == 0) it.copy(won = win.copy(seat = 0)) else it })
+    /** 本人已胡，能看到其余三家手牌，轮到下家出牌。 */
+    val spectating = watching.copy(seats = watching.seats.map {
+        when (it.seat) {
+            1 -> it.copy(handCount = 11, hand = Tiles.parse("34566w 5s 67889p"), drawn = tile("8p"))
+            2 -> it.copy(hand = Tiles.parse("4578s 1156p 22z"))
+            3 -> it.copy(hand = Tiles.parse("22455w 3s 1123z"))
+            else -> it
+        }
+    })
     val melds = actions.copy(
         currentSeat = 0, waitingFor = listOf(0),
         myHand = Tiles.parse("12z"), myDrawn = tile("2z"),

@@ -117,11 +117,16 @@ data class SeatView(
     val missingSuit: Suit?,
     val dingQueChosen: Boolean,
     val won: WinRecord?,
+    /** 该座位的手牌（已排序，含刚摸的牌），只发给已胡玩家观看，本人座位及其他情况为 null。 */
+    val hand: List<Tile>? = null,
+    /** 该座位刚摸的牌，可见范围同 [hand]。 */
+    val drawn: Tile? = null,
 )
 
 /**
- * 某个座位能看到的牌局快照。服务端按座位裁剪，不含牌墙和他人暗手。
+ * 某个座位能看到的牌局快照。服务端按座位裁剪，不含牌墙。
  * 本人胡牌或局末之前，他人的胡牌记录不含计番，[payments] 为空。
+ * 本人胡牌后不再参与本局，可以看到其余各家手牌，见 [SeatView.hand]；未胡玩家的视图不含他人暗手。
  */
 @Serializable
 data class RoundView(

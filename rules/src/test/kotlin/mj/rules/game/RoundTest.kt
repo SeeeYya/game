@@ -214,6 +214,25 @@ class RoundTest {
     }
 
     @Test
+    fun handsAreShownOnlyToWinners() {
+        val evaluator = TestEvaluator { if (WinEvent.SELF_DRAW in it.events) 5 else null }
+        val round = playing(evaluator, "5w")
+        for (seat in 0..3) assertTrue(round.view(seat).seats.all { it.hand == null && it.drawn == null })
+        round.play(0, Action.Hu)
+        val winner = round.view(0)
+        assertNull(winner.seats[0].hand)
+        for (seat in 1..3) {
+            // 看到的与该玩家本人看到的一致，仍未胡的人看不到任何人的手牌。
+            val own = round.view(seat)
+            assertEquals(own.myHand, winner.seats[seat].hand)
+            assertEquals(own.myDrawn, winner.seats[seat].drawn)
+            assertTrue(own.seats.all { it.hand == null && it.drawn == null })
+        }
+        assertEquals(tile("5w"), winner.seats[1].drawn)
+        assertTrue(winner.legal.isEmpty())
+    }
+
+    @Test
     fun laterPengSharesWinningDiscardAndDiscardsWithoutDrawing() {
         val starting = listOf(hands[0], hands[2], hands[1], hands[3])
         val round = playing(LinshuiScoring, "9w", starting)

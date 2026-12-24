@@ -32,6 +32,7 @@ class RealRulesMatchTest {
             assertEquals(round.seats[0].won == null, round.scoresHidden)
             assertTrue(wins.all { it.scoreHidden == round.scoresHidden })
             if (round.scoresHidden) assertTrue(round.payments.isEmpty())
+            for (seat in 1..3) assertEquals(round.scoresHidden, round.seats[seat].hand == null)
             return update.room
         }
         var previous = update()

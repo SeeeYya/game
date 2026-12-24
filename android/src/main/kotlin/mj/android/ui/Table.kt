@@ -82,8 +82,9 @@ internal fun RoundView.hint(room: RoomView): Hint? {
 internal fun RoundView.holdsDrawn(seat: SeatView) =
     phase == Phase.PLAYING && currentSeat == seat.seat && robTile == null && seat.handCount % 3 == 2
 
+/** round 的 mySeat 为下方的座位，观看他人时即被观看者。hints 为 false 时不显示提示，位置让给观看选择条。 */
 @Composable
-fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, Action) -> Unit) {
+fun Table(room: RoomView, round: RoundView, enabled: Boolean, hints: Boolean = true, play: (Int, Int, Action) -> Unit) {
     val seats = round.seats.associateBy { position(round.mySeat, it.seat) }
     val self = seats.getValue(Position.BOTTOM)
     val launch = remember { Launch() }
@@ -99,7 +100,7 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, play: (Int, Int, A
         PlayerCard(room, round, seats.getValue(Position.LEFT), Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 84.dp))
         PlayerCard(room, round, seats.getValue(Position.RIGHT), Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 84.dp))
         PlayerCard(room, round, self, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 88.dp))
-        round.hint(room)?.let {
+        round.hint(room)?.takeIf { hints }?.let {
             // 平时放在右下角的按钮位，不压牌河与碰杠。定缺时中间是按钮，右侧留给下家立牌，挪到左边；
             // 过手胡提示会与碰杠按钮同时出现，移到中间。
             val place = when {
