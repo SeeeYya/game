@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import mj.android.net.name
@@ -52,6 +53,9 @@ internal fun RoundView.visibleBacks(seat: SeatView): Int {
     return if (pending) seat.handCount - 1 else seat.handCount
 }
 
+/** 不含胡张的手牌数。自摸的那张在规则层仍计入手牌。 */
+internal val SeatView.downCount get() = if (won != null && handCount % 3 == 2) handCount - 1 else handCount
+
 internal fun Meld.faces(addingTile: Tile?): List<Tile?> = when {
     kind == MeldKind.AN_GANG -> listOf(null, tile, tile, null)
     kind == MeldKind.PENG && tile != addingTile -> List(3) { tile }
@@ -82,6 +86,9 @@ internal fun RoundView.hint(room: RoomView): Hint? {
 internal fun RoundView.holdsDrawn(seat: SeatView) =
     phase == Phase.PLAYING && currentSeat == seat.seat && robTile == null && seat.handCount % 3 == 2
 
+/** 对家玩家卡的左边距。桌面居中，屏幕更宽时卡片随之右移，不压到上家的碰杠。 */
+internal fun topPlayerStart(width: Dp) = maxOf(196.dp, width / 2 - 224.dp)
+
 /** round 的 mySeat 为下方的座位，观看他人时即被观看者。hints 为 false 时不显示提示，位置让给观看选择条。 */
 @Composable
 fun Table(room: RoomView, round: RoundView, enabled: Boolean, hints: Boolean = true, play: (Int, Int, Action) -> Unit) {
@@ -96,7 +103,7 @@ fun Table(room: RoomView, round: RoundView, enabled: Boolean, hints: Boolean = t
         round.seats.firstOrNull { round.addingTile(it) != null }?.let { AddingTag(round, it, camera) }
 
         // 三家的玩家卡贴着屏幕边缘，立牌与碰杠都在桌面上，互不遮挡。
-        PlayerRow(room, round, seats.getValue(Position.TOP), Modifier.align(Alignment.TopStart).padding(start = 196.dp, top = 3.dp))
+        PlayerRow(room, round, seats.getValue(Position.TOP), Modifier.align(Alignment.TopStart).padding(start = topPlayerStart(maxWidth), top = 3.dp))
         PlayerCard(room, round, seats.getValue(Position.LEFT), Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 84.dp))
         PlayerCard(room, round, seats.getValue(Position.RIGHT), Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 84.dp))
         PlayerCard(room, round, self, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 88.dp))

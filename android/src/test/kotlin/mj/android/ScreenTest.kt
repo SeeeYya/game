@@ -118,6 +118,9 @@ class ScreenTest {
         history = MatchHistory(Fixtures.matches, Fixtures.completed.roomId, Fixtures.detail),
     ))
     @Test fun robbing() = room("rob-kong", Fixtures.playing(Fixtures.robbing))
+    @Test fun won() {
+        for ((name, round) in Fixtures.won) room("won-$name", Fixtures.playing(round))
+    }
     @Test fun melds() = room("melds", Fixtures.playing(Fixtures.melds))
 
     /** 动画定格：先显示 before，再切到 after，截取之后各时刻的画面。 */
@@ -138,6 +141,10 @@ class ScreenTest {
         animate("hidden-hu", before, next(Fixtures.other, RoundEvent.Won(listOf(second.concealed()))), 900)
         animate("double-hu", before, next(Fixtures.other.copy(payments = listOf(Payment(2, 1, 15, ""), Payment(2, 3, 15, ""))),
             RoundEvent.Won(listOf(second, second.copy(seat = 3)))), 900)
+        val sides = Fixtures.won.getValue("sides")
+        animate("won-fall", before, next(sides, RoundEvent.Won(sides.seats.mapNotNull { it.won })), 60, 160, 300, 460, 900)
+        val self = Fixtures.won.getValue("self")
+        animate("won-self", before, next(self, RoundEvent.Won(self.seats.mapNotNull { it.won })), 120, 900)
         val ended = before.reduce(ServerMsg.RoomUpdate(Fixtures.settlement.copy(version = 18),
             listOf(RoundEvent.Won(listOf(second)), RoundEvent.Ended(Fixtures.result))), 1)
         animate("finale", before, ended, 900, 3000)
@@ -241,7 +248,7 @@ class ScreenTest {
             }
 
             state = start.copy(room = room(Fixtures.spectating.copy(seats = Fixtures.spectating.seats.map {
-                if (it.seat == 1) it.copy(won = Fixtures.win) else it
+                if (it.seat == 1) it.copy(won = Fixtures.win, handCount = 10, hand = it.hand!!.minus(it.drawn!!), drawn = null) else it
             }), 19, 1, null, null, null))
             settle(WATCH_HOLD_MILLIS - 200)
             assertEquals(1, sent.size)
