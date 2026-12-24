@@ -315,7 +315,7 @@ class RoundTest {
     }
 
     @Test
-    fun multipleWinsWithoutMeldResumeAfterShooter() {
+    fun multipleWinsWithoutMeldResumeAfterLastWinner() {
         val round = playing(TestEvaluator { 5 }, "9w")
         round.discard(0, "5w")
         round.play(3, Action.Hu)
@@ -323,15 +323,34 @@ class RoundTest {
         val events = round.play(1, Action.Pass)
         val won = assertIs<RoundEvent.Won>(events.first())
         assertEquals(listOf(2, 3), won.wins.map { it.seat })
-        assertEquals(RoundEvent.Drew(1), events.last())
+        assertEquals(RoundEvent.Drew(0), events.last())
         assertTrue(round.view(0).seats[1].melds.isEmpty())
         assertTrue(round.view(0).seats[0].discards.isEmpty())
-        assertEquals(tile("9w"), round.view(1).myDrawn)
-        round.play(1, Action.Hu)
+        assertEquals(tile("9w"), round.view(0).myDrawn)
+        round.play(0, Action.Hu)
         val result = assertNotNull(round.result)
-        assertEquals(listOf(-15, 5, 5, 5), result.net)
+        assertEquals(listOf(-5, -5, 5, 5), result.net)
         assertEquals(listOf(1, 1, 3), result.wins.map { it.order })
         assertEquals(0, result.nextDealer)
+    }
+
+    @Test
+    fun multipleWinsFollowSeatOrderAcrossZeroAfterRestore() {
+        // 2 出牌，按座次 3、1 胡，0 过。1 先点胡，最后用牌者仍是 1。
+        val starting = hands.drop(2) + hands.take(2)
+        val rounds = LinshuiRounds(TestEvaluator { if (it.winTile == tile("5w")) 5 else null })
+        val round = rounds.start(RoundSetup(1, 2, fixedWall(2, starting, "9w")))
+        repeat(4) { round.play(it, Action.DingQue(Suit.TONG)) }
+        round.discard(2, "5w")
+        round.play(1, Action.Hu)
+        round.play(0, Action.Pass)
+        val restored = rounds.restore(round.snapshot())
+        val events = restored.play(3, Action.Hu)
+        assertEquals(listOf(3, 1), assertIs<RoundEvent.Won>(events.first()).wins.map { it.seat })
+        assertEquals(RoundEvent.Drew(2), events.last())
+        assertEquals(listOf(2), restored.view(2).waitingFor)
+        assertEquals(tile("9w"), restored.view(2).myDrawn)
+        restored.discard(2, "9w")
     }
 
     @Test

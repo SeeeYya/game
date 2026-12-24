@@ -225,12 +225,13 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
             events += RoundEvent.Won(state.recordWins(tile, winners, from))
         }
         val meldClaim = claims.entries.firstOrNull { it.value.answer != Action.Hu }
+        val lastClaimant = claims.keys.last()
         if (meldClaim == null) {
-            advance(winners.singleOrNull() ?: from)
+            advance(lastClaimant)
             return
         }
         state.current = meldClaim.key
-        state.resumeAfterMeld = claims.keys.last().takeUnless { it == state.current }
+        state.resumeAfterMeld = lastClaimant.takeUnless { it == state.current }
         val kind = if (meldClaim.value.answer == Action.Peng) MeldKind.PENG else MeldKind.MING_GANG
         meld(kind, tile, from)
     }
@@ -262,7 +263,8 @@ internal class LinshuiRound(private val state: State, private val evaluator: Han
 
     private fun win(tile: Tile, winners: List<Int>, from: Int?) {
         events += RoundEvent.Won(state.recordWins(tile, winners, from))
-        advance(state.current)
+        // 多人抢同一张补杠也按一炮多响轮转。
+        advance(if (winners.size > 1) winners.last() else state.current)
     }
 
     private fun othersInOrder(after: Int = state.current): List<Int> {

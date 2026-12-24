@@ -79,6 +79,20 @@ class WinEventTest {
     }
 
     @Test
+    fun multipleRobbersResumeAfterLastWinner() {
+        val starting = listOf("5w 123456789s 67w 11z") + hands.drop(1)
+        val round = prepareBuGang(starting)
+        round.play(1, Action.Gang(five))
+        round.play(0, Action.Hu)
+        val events = round.play(2, Action.Hu)
+        val wins = assertIs<RoundEvent.Won>(events.first()).wins
+        assertEquals(listOf(2, 0), wins.map { it.seat })
+        assertEquals(RoundEvent.Drew(1), events.last())
+        assertEquals(eight, round.view(1).myDrawn)
+        assertEquals(listOf(Meld(MeldKind.PENG, five, 0)), round.view(1).seats[1].melds)
+    }
+
+    @Test
     fun passingOnRobberyAllowsUpgradeAndBlocksHuUntilNextDraw() {
         val round = offerBuGang()
         val events = round.play(2, Action.Pass)
