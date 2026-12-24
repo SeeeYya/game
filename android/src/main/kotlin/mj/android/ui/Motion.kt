@@ -107,7 +107,8 @@ internal fun Modifier.drop(height: Dp = 34.dp, progress: () -> Float) = graphics
 /** 弹入：先略微放大再落定，用于碰杠牌组、定缺徽章和操作按钮。 */
 @Composable
 internal fun Modifier.pop(animate: Boolean = true, wait: Int = 0): Modifier {
-    val progress = remember { Animatable(if (animate) 0f else 1f) }
+    val entering = LocalEntering.current
+    val progress = remember { Animatable(if (animate && !entering()) 0f else 1f) }
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(300, wait, CubicBezierEasing(.2f, 1.5f, .45f, 1f)))
     }

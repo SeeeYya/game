@@ -195,6 +195,7 @@ internal class RoomManager(
         when (msg) {
             ClientMsg.LeaveRoom -> change(room) { leave(index) }
             is ClientMsg.SetReady -> change(room) { ready(index, msg.ready) }
+            is ClientMsg.Watch -> change(room) { watch(index, msg.seat) }
             is ClientMsg.VoteDissolve -> change(room) { vote(index, msg.agree) }
             is ClientMsg.VoteExtend -> change(room) { voteExtend(index, msg.rounds, msg.agree) }
             is ClientMsg.AddBot -> {

@@ -46,7 +46,8 @@ internal fun Hand(round: RoundView, self: SeatView, enabled: Boolean, launch: La
     // 开局从左到右依次落牌，中途回到牌桌时直接显示。
     val dealing = remember(round.roundNo) { Animatable(if (round.phase == Phase.DING_QUE) 0f else 1f) }
     LaunchedEffect(round.roundNo) { dealing.animateTo(1f, tween(900, easing = LinearEasing)) }
-    val arrival = remember(round.roundNo, round.wallRemaining) { Animatable(if (drawnTile != null) 0f else 1f) }
+    val entering = LocalEntering.current
+    val arrival = remember(round.roundNo, round.wallRemaining) { Animatable(if (drawnTile != null && !entering()) 0f else 1f) }
     LaunchedEffect(arrival) { arrival.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
     val melds = if (self.melds.isEmpty()) 0.dp else (OWN_MELD_START + ownMeldsWidth(self.melds.size)).dp
     BoxWithConstraints(modifier.fillMaxWidth().padding(start = melds).height(HAND_HEIGHT)) {

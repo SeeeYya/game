@@ -35,7 +35,10 @@ internal fun PlayerCard(room: RoomView, round: RoundView, view: SeatView, modifi
         Column(Modifier.offset(y = (-3).dp).fillMaxWidth().plate(active).padding(horizontal = 4.dp, vertical = 1.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Label(player.player.nickname, 11, if (active) Gold else Paper, true)
-            Score(player.total + round.payments.net()[view.seat])
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Score(player.total + round.payments.net()[view.seat])
+                if (view.won == null) Watchers(room.watchers(view.seat))
+            }
             round.status(view, player.online)?.let { Label(it.text, 10, it.color, true) }
         }
         view.won?.let { WonMark(it, Modifier.offset(y = (-1).dp)) }
@@ -55,6 +58,7 @@ internal fun PlayerRow(room: RoomView, round: RoundView, view: SeatView, modifie
             Label(player.player.nickname, 11, if (active) Gold else Paper, true, Modifier.widthIn(max = 56.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Score(player.total + round.payments.net()[view.seat])
+                if (view.won == null) Watchers(room.watchers(view.seat))
                 round.status(view, player.online)?.let { Label(it.text, 10, it.color, true) }
             }
         }

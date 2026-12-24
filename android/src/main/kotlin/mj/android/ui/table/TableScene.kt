@@ -1,5 +1,7 @@
 package mj.android.ui.table
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as NativeCanvas
 import android.graphics.Paint
@@ -23,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.lang.ref.WeakReference
 import mj.android.R
 import mj.android.ui.Launch
 import mj.android.ui.Position
@@ -127,12 +130,17 @@ private fun RoundView.describe() = seats.joinToString("；") { seat ->
     "$where 手牌 ${seat.handCount} 张$melds，弃牌 $river"
 }
 
+private var backdrop = WeakReference<Bitmap>(null)
+
+/** 换座时新旧两张牌桌同时在场，共用一份底图，免得重新解码卡住过渡。离开牌桌后可被回收。 */
+private fun backdropBitmap(context: Context): Bitmap = backdrop.get()
+    ?: BitmapFactory.decodeResource(context.resources, R.drawable.table, BitmapFactory.Options().apply { inScaled = false })
+        .also { backdrop = WeakReference(it) }
+
 @Composable
 private fun Backdrop(camera: Camera) {
     val context = LocalContext.current
-    val bitmap = remember(context) {
-        BitmapFactory.decodeResource(context.resources, R.drawable.table, BitmapFactory.Options().apply { inScaled = false })
-    }
+    val bitmap = remember(context) { backdropBitmap(context) }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val edges = cutoutEdges()
     Canvas(Modifier.toScreenEdges().fillMaxSize().graphicsLayer()) {

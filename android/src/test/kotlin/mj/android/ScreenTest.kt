@@ -37,10 +37,12 @@ import mj.android.ui.Settings
 import mj.android.ui.SettingsPage
 import mj.android.net.reduce
 import mj.android.ui.UpdateDialog
+import mj.android.ui.WATCH_HOLD_MILLIS
 import mj.android.update.Release
 import mj.android.update.UpdateState
 import mj.android.update.UpdateStep
 import mj.rules.api.*
+import mj.shared.ClientMsg
 import mj.shared.ExtendVote
 import mj.shared.RoomStatus
 import mj.shared.RoomView
@@ -213,6 +215,67 @@ class ScreenTest {
         }
     }
 
+    /** 胡牌后换到别家视角：整桌平滑淡入，中途不闪不跳；被观看者胡牌后自动换到下一家。 */
+    @Test fun watching() {
+        fun room(round: RoundView, version: Long, vararg watching: Int?) = Fixtures.playing(round).let { room ->
+            room.copy(version = version, seats = room.seats.mapIndexed { i, seat -> seat?.copy(watching = watching[i]) })
+        }
+        val start = Fixtures.state.copy(roomId = Fixtures.room.roomId, room = room(Fixtures.spectating, 17, null, null, null, null))
+        var state by mutableStateOf(start)
+        val sent = mutableListOf<ClientMsg>()
+        show({ state }, send = { sent += it }) {
+            settle(SETTLE)
+            val own = save("screenshots/watching-self.png")
+            drag(WATCH_NEXT, WATCH_Y, WATCH_NEXT, WATCH_Y)
+            assertEquals(listOf<ClientMsg>(ClientMsg.Watch(1)), sent)
+            val frames = turn("turn", 30)
+            state = start.copy(room = room(Fixtures.spectating, 18, 1, null, null, null))
+            settle(SETTLE)
+            val watched = save("screenshots/watching.png")
+            // 与新画面的差距只减不增，且没有哪一帧突然跳变。
+            val left = (listOf(own) + frames).map { it.distance(watched) }
+            println("turn: ${left.map { "%.2f".format(it) }}")
+            left.zipWithNext { a, b ->
+                assertTrue("画面回跳：$left", b <= a + left.first() * .03)
+                assertTrue("画面突跳：$left", a - b <= left.first() * .2)
+            }
+
+            state = start.copy(room = room(Fixtures.spectating.copy(seats = Fixtures.spectating.seats.map {
+                if (it.seat == 1) it.copy(won = Fixtures.win) else it
+            }), 19, 1, null, null, null))
+            settle(WATCH_HOLD_MILLIS - 200)
+            assertEquals(1, sent.size)
+            turn("turn-next", 45)
+            assertEquals(listOf<ClientMsg>(ClientMsg.Watch(1), ClientMsg.Watch(2)), sent)
+
+            // 过渡途中又改选：先播完再转回自己，同样不跳变。
+            drag(WATCH_LAST, WATCH_Y, WATCH_LAST, WATCH_Y)
+            turn("turn-change-a", 3)
+            // 点击本身占去十余帧，松手时前一次过渡仍未播完。
+            drag(WATCH_SELF, WATCH_Y, WATCH_SELF, WATCH_Y)
+            val back = turn("turn-change-b", 60)
+            assertEquals(ClientMsg.Watch(null), sent.last())
+            val steps = back.zipWithNext { a, b -> a.distance(b) }
+            assertTrue("改选时画面突跳：$steps", steps.all { it <= left.first() * .2 })
+        }
+    }
+
+    /** 逐帧绘制。布局只在绘制时进行，过渡期间不能跳过。 */
+    private fun Stage.turn(name: String, frames: Int) = List(frames) {
+        settle(FRAME)
+        save("build/animations/$name-${"%02d".format(it)}.png")
+    }
+
+    private fun Bitmap.distance(other: Bitmap): Double {
+        var sum = 0L
+        for (y in 0 until height step 5) for (x in 0 until width step 5) {
+            val a = getPixel(x, y)
+            val b = other.getPixel(x, y)
+            for (shift in listOf(0, 8, 16)) sum += kotlin.math.abs((a shr shift and 255) - (b shr shift and 255))
+        }
+        return sum / (width * height / 25.0)
+    }
+
     private fun animate(name: String, before: ClientState, after: ClientState, vararg frames: Long) {
         var state by mutableStateOf(before)
         show({ state }) {
@@ -235,6 +298,7 @@ class ScreenTest {
         state: () -> ClientState,
         extra: @Composable () -> Unit = {},
         play: (Int, Int, Action) -> Unit = { _, _, _ -> },
+        send: (ClientMsg) -> Unit = {},
         check: Stage.() -> Unit,
     ) {
         val clock = BroadcastFrameClock()
@@ -244,7 +308,7 @@ class ScreenTest {
         scope.launch { recomposer.runRecomposeAndApplyChanges() }
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
             controller.get().setContent(recomposer) {
-                GameApp(state(), {}, play, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                GameApp(state(), send, play, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
                 extra()
             }
             Stage(controller.get(), clock).check()
@@ -359,6 +423,12 @@ class ScreenTest {
         /** 入场动画全部播完所需的毫秒数。 */
         const val SETTLE = 1600L
         const val CUTOUT = 80
+        /** 观看选择条中下家的位置，单位 dp。 */
+        const val WATCH_NEXT = 683f
+        /** 下家胡牌后只剩两家时，自己与上家的位置。 */
+        const val WATCH_SELF = 697f
+        const val WATCH_LAST = 797f
+        const val WATCH_Y = 288f
         const val FRAME = 16L
     }
 }

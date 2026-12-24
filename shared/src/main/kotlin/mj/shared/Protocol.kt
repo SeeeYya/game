@@ -108,6 +108,8 @@ data class RoomSeat(
     val online: Boolean,
     /** 本场累计积分。 */
     val total: Int,
+    /** 胡牌后正在观看的座位，未观看为 null。每局结束时清空。 */
+    val watching: Int? = null,
 )
 
 @Serializable
@@ -204,6 +206,10 @@ sealed interface ClientMsg {
         val decisionId: Int,
         val action: Action,
     ) : ClientMsg
+
+    /** 胡牌后观看 seat 的视角，null 表示回到自己。手牌已随快照下发，此消息只用于统计观看人数。 */
+    @Serializable @SerialName("watch")
+    data class Watch(val seat: Int?) : ClientMsg
 
     /** 发起或回应解散投票。四家中在线者全部同意则解散。 */
     @Serializable @SerialName("voteDissolve")
